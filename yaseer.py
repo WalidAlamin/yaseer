@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""يسير: لغة برمجة عربية بسيطة. الاستخدام: python yaseer.py برنامج.يسر"""
+import ast, hashlib, os, re, sys
+
+class خطأ(Exception):
+    def __init__(self, msg, line=None):
+        super().__init__(msg); self.line = line
+
+TASHKEEL = re.compile('[\u064b-\u065f\u0670\u0640]')
+
+TOKEN = re.compile(r'''(?P<skip>[ \t\r\u200e\u200f\u061c]+|\#[^\n]*)|(?P<nl>\n)
+ |(?P<num>\d+(?:[.٫]\d+)?)|(?P<str>"[^"\n]*"|«[^»\n]*»)
+ |(?P<name>[^\W\d][\w\u064b-\u065f\u0670]*)
+ |(?P<op>==|!=|<=|>=|[-+*/%=<>()\[\],،:])''', re.X)
+ALIAS = {'اذا':'إذا','والا':'وإلا','او':'أو','ارجع':'أرجع','اطبع':'اطبع','الى':'إلى'}
+RESERVED = {'اطبع','إذا','وإلا','نهاية','كرر','مرات','طالما','لكل','في','دالة','أرجع','و','أو','ليس','صح','خطأ'}
+
+def lex(src):
+    out, pos, line = [], 0, 1
+    while pos < len(src):
+        m = TOKEN.match(src, pos)
+        if not m: raise خطأ(f'رمز غير مفهوم: {src[pos]}', line)
+        k, v, pos = m.lastgroup, m.group(), m.end()
+        if k == 'skip': continue
+        if k == 'name':
+            v = TASHKEEL.sub('', v)  # «شفّر» و«شفر» اسم واحد
+            v = ALIAS.get(v, v)
+        if v == '،': v = ','
+        out.append((k, v, line))
+        if k == 'nl': line += 1
+    return out + [('nl', '\n', line), ('eof', '', line)]
+
+class Parser:
+    def __init__(self, toks): self.t, self.i, self.depth = toks, 0, 0
+    @property
+    def cur(self): return self.t[self.i]
+    def is_(self, v): return self.cur[1] == v and self.cur[0] in ('name','op')
+    def next(self):
+        tok = self.cur; self.i += 1; return tok
+    def accept(self, v):
+        if self.is_(v): self.next(); return True
+        return False
+    def expect(self, v):
+        if not self.accept(v): self.fail(f'كنت أنتظر «{v}»')
+    def fail(self, msg): raise خطأ(msg, self.cur[2])
+    def at(self, node, line):
+        node.lineno = node.end_lineno = line; node.col_offset = node.end_col_offset = 0
+        return node
+    def name(self):
+        k, v, _ = self.cur
+        if k != 'name' or v in RESERVED: self.fail('كنت أنتظر اسماً')
+        self.next(); return 'u_' + v
+    def end_line(self):
+        self.accept(':')
+        if self.cur[0] != 'nl': self.fail(f'كلام زائد في آخر السطر: {self.cur[1]}')
+        self.next()
+    def block(self, *stops):
+        body = []
+        while True:
+            while self.cur[0] == 'nl': self.next()
+            if self.cur[0] == 'eof':
+                if stops: self.fail('نسيت كلمة «نهاية»')
+                return body
+            if any(self.is_(s) for s in stops): return body or [self.at(ast.Pass(), self.cur[2])]
+            body.append(self.statement())
+    def closed(self):
+        self.end_line(); body = self.block('نهاية'); self.expect('نهاية'); return body
+    def statement(self):
+        line = self.cur[2]
+        if self.accept('اطبع'):
+            args = [self.expr()]
+            while self.accept(','): args.append(self.expr())
+            node = ast.Expr(self.call('_print', args, line))
+        elif self.accept('إذا'):
+            test = self.expr(); self.end_line()
+            body = self.block('وإلا', 'نهاية'); other = []
+            if self.accept('وإلا'):
+                if self.is_('إذا'):
+                    return self.at(ast.If(test, body, [self.statement()]), line)
+                self.end_line(); other = self.block('نهاية')
+            self.expect('نهاية'); node = ast.If(test, body, other)
+        elif self.accept('كرر'):
+            n = self.expr(); self.expect('مرات'); self.depth += 1
+            var = self.at(ast.Name(f'_i{self.depth}', ast.Store()), line)
+            node = ast.For(var, self.call('_times', [n], line), self.closed(), [])
+            self.depth -= 1
+        elif self.accept('طالما'):
+            test = self.expr(); node = ast.While(test, self.closed(), [])
+        elif self.accept('لكل'):
+            var = self.at(ast.Name(self.name(), ast.Store()), line); self.expect('في')
+            seq = self.expr(); node = ast.For(var, seq, self.closed(), [])
+        elif self.accept('دالة'):
+            fname = self.name(); self.expect('('); params = []
+            while not self.accept(')'):
+                params.append(self.at(ast.arg(self.name()), line))
+                if not self.is_(')'): self.expect(',')
+            if len({p.arg for p in params}) != len(params): self.fail('اسم مكرر في الدالة')
+            args = ast.arguments(posonlyargs=[], args=params, kwonlyargs=[], kw_defaults=[], defaults=[])
+            node = ast.FunctionDef(name=fname, args=args, body=self.closed(), decorator_list=[])
+            node.type_params = []
+            return self.at(node, line)
+        elif self.accept('أرجع'):
+            node = ast.Return(self.expr())
+        else:
+            e = self.expr()
+            if self.accept('='):
+                if isinstance(e, ast.Name):
+                    e.ctx = ast.Store(); node = ast.Assign([e], self.expr())
+                elif isinstance(e, ast.Call) and getattr(e.func, 'id', '') == '_get':
+                    node = ast.Expr(self.call('_set', [*e.args, self.expr()], line))
+                else: self.fail('لا يمكن الإسناد إلى هذا')
+            else: node = ast.Expr(e)
+        if self.cur[0] != 'nl': self.fail(f'كلام زائد: {self.cur[1]}')
+        return self.at(node, line)
+    def call(self, fn, args, line):
+        return self.at(ast.Call(self.at(ast.Name(fn, ast.Load()), line), args, []), line)
+    LEVELS = [['أو'], ['و'], ['ليس'], ['==','!=','<','>','<=','>='], ['+','-'], ['*','/','%']]
+    OPS = {'+':ast.Add,'-':ast.Sub,'*':ast.Mult,'/':ast.Div,'%':ast.Mod,'==':ast.Eq,
+           '!=':ast.NotEq,'<':ast.Lt,'>':ast.Gt,'<=':ast.LtE,'>=':ast.GtE}
+    def expr(self, lv=0):
+        if lv == len(self.LEVELS): return self.unary()
+        line = self.cur[2]
+        if lv == 2:
+            if self.accept('ليس'): return self.at(ast.UnaryOp(ast.Not(), self.expr(2)), line)
+            return self.expr(3)
+        left = self.expr(lv+1)
+        while self.cur[0] in ('op','name') and self.cur[1] in self.LEVELS[lv]:
+            op = self.next()[1]; right = self.expr(lv+1)
+            if lv < 2: n = ast.BoolOp(ast.Or() if lv == 0 else ast.And(), [left, right])
+            elif lv == 3: n = ast.Compare(left, [self.OPS[op]()], [right])
+            else: n = ast.BinOp(left, self.OPS[op](), right)
+            left = self.at(n, line)
+        return left
+    def unary(self):
+        line = self.cur[2]
+        if self.accept('-'): return self.at(ast.UnaryOp(ast.USub(), self.unary()), line)
+        node = self.atom()
+        while True:
+            if self.accept('('): node = self.at(ast.Call(node, self.items(')'), []), line)
+            elif self.accept('['):
+                idx = self.expr(); self.expect(']')
+                # الترقيم يبدأ من 1
+                node = self.call('_get', [node, idx], line)
+            else: return node
+    def items(self, close):
+        out = []
+        while not self.accept(close):
+            out.append(self.expr())
+            if not self.is_(close): self.expect(',')
+        return out
+    def atom(self):
+        k, v, line = self.cur
+        if k == 'num':
+            self.next(); v = v.replace('٫','.')
+            return self.at(ast.Constant(float(v) if '.' in v else int(v)), line)
+        if k == 'str': self.next(); return self.at(ast.Constant(v[1:-1]), line)
+        if v in ('صح','خطأ'): self.next(); return self.at(ast.Constant(v == 'صح'), line)
+        if self.accept('('):
+            e = self.expr(); self.expect(')'); return e
+        if self.accept('['): return self.at(ast.List(self.items(']'), ast.Load()), line)
+        return self.at(ast.Name(self.name(), ast.Load()), line)
+
+def show(v):
+    if v is True: return 'صح'
+    if v is False: return 'خطأ'
+    if v is None: return 'لا شيء'
+    if isinstance(v, list): return '[' + '، '.join(map(show, v)) + ']'
+    if isinstance(v, dict): return '{' + '، '.join(f'{show(k)}: {show(x)}' for k, x in v.items()) + '}'
+    return str(v)
+
+def index(i):
+    if not isinstance(i, int) or i < 1: raise خطأ('الموضع عدد صحيح يبدأ من 1')
+    return i - 1
+
+def get(box, key):
+    return box[key] if isinstance(box, dict) else box[index(key)]
+
+def put(box, key, value):
+    if isinstance(box, dict): box[key] = value
+    else: box[index(key)] = value
+
+def number(s):
+    try: return int(s)
+    except ValueError:
+        try: return float(str(s).replace('٫','.'))
+        except ValueError: raise خطأ(f'ليس عدداً: {s}')
+
+LIB = {
+    'اسأل': None,
+    'عدد': number, 'نص': show, 'طول': len,
+    'أضف': lambda l, x: l.append(x),
+    'مدى': lambda a, b: list(range(a, b+1)),
+    'أزل_التشكيل': lambda s: TASHKEEL.sub('', s),
+    'وحد_الحروف': lambda s: re.sub('[أإآ]', 'ا', TASHKEEL.sub('', s)).replace('ى','ي'),
+    'كلمات': lambda s: re.findall(r'[\w\u064b-\u065f\u0670]+', s),
+    'استبدل': lambda s, a, b: s.replace(a, b),
+    'قسّم': lambda s, sep: s.split(sep),
+    'يحتوي': lambda box, x: x in box,
+    'قاموس': dict,
+    'مفاتيح': lambda d: list(d.keys()),
+    'بصمة': lambda s: hashlib.sha256(s.encode()).hexdigest(),
+    'مفتاح_جديد': lambda: fernet().generate_key().decode(),
+    'شفّر': lambda s, key: cipher(key).encrypt(s.encode()).decode(),
+    'فك_التشفير': lambda token, key: decrypt(token, key),
+}
+LIB = {TASHKEEL.sub('', k): v for k, v in LIB.items()}
+
+def fernet():
+    try: from cryptography.fernet import Fernet
+    except ImportError: raise خطأ('التشفير يحتاج: pip install cryptography')
+    return Fernet
+
+def cipher(key):
+    try: return fernet()(key)
+    except (ValueError, TypeError): raise خطأ('المفتاح غير صالح')
+
+def decrypt(token, key):
+    c = cipher(key)
+    from cryptography.fernet import InvalidToken
+    try: return c.decrypt(token.encode()).decode()
+    except InvalidToken: raise خطأ('تعذر فك التشفير: المفتاح خاطئ أو النص تغيّر')
+
+MAX_FILE = 10_000_000
+
+def file_tools(allowed):
+    # لا يُقرأ إلا ملف أذن به المستخدم من خارج البرنامج
+    ok = {os.path.realpath(p) for p in allowed}
+    def read(path):
+        real = os.path.realpath(path)
+        if real not in ok: raise خطأ(f'لا يوجد إذن بقراءة «{path}»')
+        try:
+            if not os.path.isfile(real): raise خطأ(f'ليس ملفاً عادياً: {path}')
+            with open(real, 'rb') as f: data = f.read(MAX_FILE + 1)
+        except OSError: raise خطأ(f'تعذرت قراءة «{path}»')
+        if len(data) > MAX_FILE: raise خطأ('الملف أكبر من ١٠ ميغابايت')
+        return data
+    return {'u_اقرأ': lambda p: read(p).decode('utf-8-sig', 'replace').splitlines(),
+            'u_بصمة_ملف': lambda p: hashlib.sha256(read(p)).hexdigest()}
+
+def make_env(out=print, ask=input, allowed=()):
+    # لا يصل البرنامج إلا إلى ما في هذا القاموس
+    return {'__builtins__': {}, '_get': get, '_set': put,
+            '_times': lambda n: range(n),
+            '_print': lambda *a: out(*map(show, a)),
+            '_show': lambda v: None if v is None else out(show(v)),
+            **{'u_'+k: v for k, v in LIB.items()},
+            'u_اسأل': lambda q='': ask(q + ' '),
+            **file_tools(allowed)}
+
+def run(src, out=print, env=None, allowed=()):
+    try:
+        p = Parser(lex(src))
+        body = p.block()
+        # كما في Jupyter: تظهر قيمة آخر تعبير
+        if env is not None and body and isinstance(body[-1], ast.Expr):
+            last = body[-1]
+            last.value = p.call('_show', [last.value], last.lineno)
+        code = compile(ast.Module(body=body, type_ignores=[]), '<يسير>', 'exec')
+        exec(code, make_env(out, allowed=allowed) if env is None else env)
+        return True
+    except Exception as e: error = e
+    except KeyboardInterrupt as e: error = e
+    msg, line = explain(error)
+    tb = error.__traceback__
+    while tb:
+        if tb.tb_frame.f_code.co_filename == '<يسير>': line = tb.tb_lineno
+        tb = tb.tb_next
+    out(f'خطأ{f" في السطر {line}" if line else ""}: {msg}')
+    return False
+
+def explain(e):
+    if isinstance(e, خطأ): return str(e), e.line
+    if isinstance(e, SyntaxError): return 'تركيب غير صحيح (ربما «أرجع» خارج دالة)', e.lineno
+    if isinstance(e, NameError): return f"اسم غير معروف: {str(e).split(chr(39))[1].removeprefix('u_')}", None
+    table = {KeyError: 'المفتاح غير موجود في القاموس',
+             ZeroDivisionError: 'لا يمكن القسمة على صفر', IndexError: 'الموضع خارج القائمة',
+             TypeError: 'نوعان لا يتوافقان (استخدم «عدد» أو «نص»)',
+             RecursionError: 'الدالة تستدعي نفسها بلا توقف', MemoryError: 'القيمة أكبر من اللازم',
+             OverflowError: 'القيمة أكبر من اللازم', EOFError: 'أُوقف البرنامج',
+             KeyboardInterrupt: 'أُوقف البرنامج'}
+    return table.get(type(e), 'تعذر تنفيذ البرنامج'), None
+
+def main():
+    args, allowed = sys.argv[1:], []
+    while len(args) >= 2 and args[0] in ('--اقرأ', '--read'):
+        allowed.append(args[1]); args = args[2:]
+    if len(args) != 1: sys.exit('الاستخدام: python yaseer.py [--اقرأ ملف] برنامج.يسر')
+    with open(args[0], encoding='utf-8-sig') as f:
+        sys.exit(0 if run(f.read(), allowed=allowed) else 1)
+
+if __name__ == '__main__': main()
