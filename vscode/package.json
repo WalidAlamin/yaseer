@@ -1,0 +1,14 @@
+{
+  "name": "yaseer",
+  "displayName": "يسير",
+  "description": "تلوين شيفرة لغة يسير",
+  "version": "0.1.0",
+  "publisher": "WalidAlamin",
+  "license": "MIT",
+  "engines": { "vscode": "^1.75.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [{ "id": "yaseer", "aliases": ["يسير"], "extensions": [".يسر"], "configuration": "./language-configuration.json" }],
+    "grammars": [{ "language": "yaseer", "scopeName": "source.yaseer", "path": "./syntaxes/yaseer.tmLanguage.json" }]
+  }
+}

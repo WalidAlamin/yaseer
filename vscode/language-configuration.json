@@ -1,0 +1,9 @@
+{
+  "comments": { "lineComment": "#" },
+  "brackets": [["(", ")"], ["[", "]"]],
+  "autoClosingPairs": [["(", ")"], ["[", "]"], ["\"", "\""], ["«", "»"]],
+  "indentationRules": {
+    "increaseIndentPattern": "^\\s*(إذا|اذا|وإلا|والا|كرر|طالما|لكل|دالة)(\\s|:|$)",
+    "decreaseIndentPattern": "^\\s*(نهاية|وإلا|والا)(\\s|:|$)"
+  }
+}

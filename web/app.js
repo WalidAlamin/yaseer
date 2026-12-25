@@ -1,0 +1,78 @@
+import { highlight } from './highlight.js';
+
+const $ = id => document.getElementById(id);
+const code = $('code'), hl = $('hl'), out = $('out');
+const EXAMPLES = {
+  'مرحباً': 'الاسم = اسأل("ما اسمك؟")\nاطبع "مرحباً يا"، الاسم\n',
+  'الدرجات': 'الدرجات = [٨٥، ٤٢، ٩٣]\nلكل د في الدرجات\n    إذا د >= ٥٠\n        اطبع د، "ناجح"\n    وإلا\n        اطبع د، "راسب"\n    نهاية\nنهاية\n',
+  'الدوال': 'دالة مربع(س)\n    أرجع س * س\nنهاية\n\nلكل ع في مدى(١، ٥)\n    اطبع ع، مربع(ع)\nنهاية\n',
+  'التشفير': 'المفتاح = مفتاح_جديد()\nسري = شفّر("موعدنا غداً"، المفتاح)\nاطبع فك_التشفير(سري، المفتاح)\n',
+};
+
+function paint() {
+  hl.innerHTML = highlight(code.value) + '\n ';
+  sync();
+  try { localStorage.setItem('yaseer-code', code.value); } catch {}
+}
+function sync() { hl.scrollTop = code.scrollTop; hl.scrollLeft = code.scrollLeft; }
+function insert(text) {
+  code.focus();
+  code.setRangeText(text, code.selectionStart, code.selectionEnd, 'end');
+  paint();
+}
+
+code.addEventListener('input', paint);
+code.addEventListener('scroll', sync);
+code.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); }
+  else if (e.key === 'Enter') {
+    // مسافة بادئة تلقائية
+    e.preventDefault();
+    const line = code.value.slice(0, code.selectionStart).split('\n').pop();
+    const opens = /^\s*(إذا|اذا|وإلا|والا|كرر|طالما|لكل|دالة)(\s|:|$)/.test(line);
+    insert('\n' + line.match(/^ */)[0] + (opens ? '    ' : ''));
+  } else if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); insert('    '); }
+  else if (e.key === 'Escape') code.blur();
+});
+
+for (const word of ['اطبع ', 'إذا ', 'وإلا', 'نهاية', 'لكل ', 'دالة ', ' = ', '"', '(', ')', '، ']) {
+  const b = document.createElement('button');
+  b.textContent = word.trim() || word;
+  b.onclick = () => insert(word);
+  $('keys').append(b);
+}
+for (const name of Object.keys(EXAMPLES)) $('examples').add(new Option(name, name));
+$('examples').onchange = e => {
+  if (e.target.value) { code.value = EXAMPLES[e.target.value]; paint(); }
+  e.target.value = '';
+};
+
+let worker, timer;
+function start() {
+  $('run').disabled = true; $('stop').disabled = true;
+  $('status').textContent = 'جارٍ تحميل المفسّر…';
+  worker = new Worker('worker.js', { type: 'module' });
+  worker.onmessage = ({ data }) => {
+    if (data.type === 'out') out.textContent += data.text + '\n';
+    else if (data.type === 'fail') $('status').textContent = 'تعذر التحميل. حدّث الصفحة.';
+    else { clearTimeout(timer); $('run').disabled = false; $('stop').disabled = true; $('status').textContent = 'جاهز'; }
+  };
+}
+function halt(message) {
+  clearTimeout(timer); worker.terminate(); out.textContent += message + '\n'; start();
+}
+function run() {
+  if ($('run').disabled) return;
+  out.textContent = '';
+  $('run').disabled = true; $('stop').disabled = false; $('status').textContent = 'يعمل…';
+  timer = setTimeout(() => halt('أُوقف البرنامج: تجاوز ٣٠ ثانية'), 30000);
+  worker.postMessage({ code: code.value, inputs: $('inputs').value });
+}
+$('run').onclick = run;
+$('stop').onclick = () => halt('أُوقف البرنامج');
+
+let saved = null;
+try { saved = localStorage.getItem('yaseer-code'); } catch {}
+code.value = saved ?? EXAMPLES['الدرجات'];
+paint();
+start();
