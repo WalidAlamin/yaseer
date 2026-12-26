@@ -189,6 +189,17 @@ class Parser:
 
 DIGITS = str.maketrans('0123456789.', '٠١٢٣٤٥٦٧٨٩٫')
 
+TOKEN_ASCII = re.compile(r'[A-Za-z0-9_+/=.\-]+')
+
+def localize(text):
+    """يعرّب الأرقام داخل أي نص معروض، ويترك الرموز اللاتينية كالمفاتيح والبصمات"""
+    def fix(m):
+        t = m[0]
+        if re.search('[A-Za-z]', t): return t
+        if re.fullmatch(r'-?\d+\.\d+\.?', t): t = re.sub(r'(?<=\d)\.(?=\d)', '٫', t)
+        return t.translate(str.maketrans('0123456789', '٠١٢٣٤٥٦٧٨٩'))
+    return TOKEN_ASCII.sub(fix, text)
+
 def show(v, arabic=False):
     rec = lambda x: show(x, arabic)
     if v is True: return 'صح'
@@ -283,10 +294,11 @@ def file_tools(allowed):
 
 def make_env(out=print, ask=input, allowed=(), databases=(), arabic=False):
     # لا يصل البرنامج إلا إلى ما في هذا القاموس
+    fix = localize if arabic else str
     return {'__builtins__': {}, '_get': get, '_set': put,
             '_times': lambda n: range(n),
-            '_print': lambda *a: out(*(show(x, arabic) for x in a)),
-            '_show': lambda v: None if v is None else out(show(v, arabic)),
+            '_print': lambda *a: out(*(fix(show(x, arabic)) for x in a)),
+            '_show': lambda v: None if v is None else out(fix(show(v, arabic))),
             '_pow': power, '_sqrt': MATH['جذر'], '_fact': MATH['مضروب'],
             **{'u_'+k: v for k, v in LIB.items()},
             'u_اسأل': lambda q='': ask(q + ' '),
@@ -320,8 +332,8 @@ def run(src, out=print, env=None, allowed=(), databases=(), arabic=False):
     while tb:
         if tb.tb_frame.f_code.co_filename == '<يسير>': line = tb.tb_lineno
         tb = tb.tb_next
-    where = f' في السطر {show(line, arabic)}' if line else ''
-    out(f'خطأ{where}: {msg}')
+    message = f"خطأ{f' في السطر {line}' if line else ''}: {msg}"
+    out(localize(message) if arabic else message)
     return False
 
 def main():

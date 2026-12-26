@@ -92,4 +92,12 @@ class X(unittest.TestCase):
             env = make_env(write, lambda q: next(replies))
             self.assertTrue(run(open(path, encoding='utf-8').read(), write, env), (path, out))
 
+class A(unittest.TestCase):
+    def test_all_output_arabic(self):
+        out = []
+        src = 'اطبع "عندي 3 كتب بسعر 2.5"\nاطبع ["غرفة 12"]\nاطبع "10.0.0.5 و abc123"\nدالة ف(س)\nنهاية\nف(1،2)'
+        run(src, lambda *a: out.append(' '.join(a)), arabic=True)
+        self.assertEqual(out[:3], ['عندي ٣ كتب بسعر ٢٫٥', '[غرفة ١٢]', '١٠.٠.٠.٥ و abc123'])
+        self.assertIn('(٢)', out[3])
+
 unittest.main()
