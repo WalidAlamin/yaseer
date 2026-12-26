@@ -12,8 +12,8 @@ TASHKEEL = re.compile('[\u064b-\u065f\u0670\u0640]')
 TOKEN = re.compile(r'''(?P<skip>[ \t\r\u200e\u200f\u061c]+|(?:\#|//)[^\n]*)|(?P<block>/\*(?s:.*?)\*/)|(?P<open>/\*)|(?P<nl>\n)
  |(?P<imag>\d+(?:[.٫]\d+)?ت(?![\w\u064b-\u065f]))|(?P<num>\d+(?:[.٫]\d+)?)|(?P<sup>[⁰¹²³⁴-⁹]+)|(?P<str>"[^"\n]*"|«[^»\n]*»)
  |(?P<name>∫|(?![⁰¹²³⁴-⁹])[^\W\d](?:(?![⁰¹²³⁴-⁹])[\w\u064b-\u065f\u0670\u0640])*)
- |(?P<op>==|!=|<=|>=|[-+*/%=<>()\[\],،:^!√×÷≤≥≠])''', re.X)
-SYMBOLS = {'،':',', '×':'*', '÷':'/', '≤':'<=', '≥':'>=', '≠':'!='}
+ |(?P<op>==|!=|<=|>=|[-+*/%٪=<>()\[\],،:^!√×÷≤≥≠])''', re.X)
+SYMBOLS = {'،':',', '٪':'%', '×':'*', '÷':'/', '≤':'<=', '≥':'>=', '≠':'!='}
 SUPER = str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹', '0123456789')
 ALIAS = {'اذا':'إذا','والا':'وإلا','او':'أو','ارجع':'أرجع','اطبع':'اطبع','الى':'إلى'}
 RESERVED = {'اطبع','إذا','وإلا','نهاية','كرر','مرات','طالما','لكل','في','دالة','أرجع','و','أو','ليس','صح','خطأ'}
@@ -290,6 +290,7 @@ def make_env(out=print, ask=input, allowed=(), databases=(), arabic=False):
             '_pow': power, '_sqrt': MATH['جذر'], '_fact': MATH['مضروب'],
             **{'u_'+k: v for k, v in LIB.items()},
             'u_اسأل': lambda q='': ask(q + ' '),
+            'u_نص': lambda v: show(v, arabic),
             **file_tools(allowed),
             **{'u_' + TASHKEEL.sub('', k): v for k, v in db_tools(databases).items()}}
 
@@ -319,13 +320,15 @@ def run(src, out=print, env=None, allowed=(), databases=(), arabic=False):
     while tb:
         if tb.tb_frame.f_code.co_filename == '<يسير>': line = tb.tb_lineno
         tb = tb.tb_next
-    out(f'خطأ{f" في السطر {line}" if line else ""}: {msg}')
+    where = f' في السطر {show(line, arabic)}' if line else ''
+    out(f'خطأ{where}: {msg}')
     return False
 
 def main():
     args, allowed, databases = sys.argv[1:], [], []
-    arabic = '--أرقام-عربية' in args
-    args = [a for a in args if a != '--أرقام-عربية']
+    # الأرقام العربية هي الأصل
+    arabic = '--أرقام-غربية' not in args
+    args = [a for a in args if a not in ('--أرقام-عربية', '--أرقام-غربية')]
     flags = {'--اقرأ': allowed, '--read': allowed, '--قاعدة': databases, '--db': databases}
     while len(args) >= 2 and args[0] in flags:
         flags[args[0]].append(args[1]); args = args[2:]

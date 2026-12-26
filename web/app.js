@@ -1,4 +1,5 @@
-import { highlight } from './highlight.js';
+import { highlight, LIB } from './highlight.js';
+import { arabize, suggest } from './assist.js';
 
 const $ = id => document.getElementById(id);
 const code = $('code'), hl = $('hl'), out = $('out');
@@ -35,19 +36,50 @@ function addLessons() {
   $('examples').append(group);
 }
 
+let current = null;
+function complete(word) {
+  const call = /^(?!باي$|ثابت_أويلر$)/.test(word) && LIB.split('|').includes(word)
+    && !['π', 'ط', 'ه', 'ت'].includes(word);
+  code.focus();
+  code.setRangeText(word + (call ? '(' : ' '), code.selectionStart - current.prefix.length, code.selectionStart, 'end');
+  paint();
+}
+function offer() {
+  current = code.selectionStart === code.selectionEnd ? suggest(code.value, code.selectionStart) : null;
+  $('complete').replaceChildren(...(current?.words ?? []).map(word => {
+    const b = document.createElement('button');
+    b.textContent = word;
+    b.onpointerdown = e => e.preventDefault();  // تبقى لوحة المفاتيح مفتوحة
+    b.onclick = () => complete(word);
+    return b;
+  }));
+}
+
 function paint() {
+  const fixed = arabize(code.value);
+  if (fixed !== code.value) {
+    const { selectionStart: a, selectionEnd: b } = code;
+    code.value = fixed;
+    code.setSelectionRange(a, b);
+  }
+  $('lines').textContent = code.value.split('\n')
+    .map((_, i) => (i + 1).toLocaleString('ar-EG', { useGrouping: false })).join('\n') + '\n ';
+  offer();
   hl.innerHTML = highlight(code.value) + '\n ';
   sync();
   try { localStorage.setItem('yaseer-code', code.value); } catch {}
 }
-function sync() { hl.scrollTop = code.scrollTop; hl.scrollLeft = code.scrollLeft; }
+function sync() { $('lines').scrollTop = hl.scrollTop = code.scrollTop; hl.scrollLeft = code.scrollLeft; }
 function insert(text) {
   code.focus();
   code.setRangeText(text, code.selectionStart, code.selectionEnd, 'end');
   paint();
 }
 
-code.addEventListener('input', paint);
+code.addEventListener('input', e => { if (!e.isComposing) paint(); else { hl.innerHTML = highlight(code.value) + '\n '; offer(); } });
+code.addEventListener('compositionend', paint);
+code.addEventListener('click', offer);
+code.addEventListener('keyup', e => { if (e.key.startsWith('Arrow')) offer(); });
 code.addEventListener('scroll', sync);
 code.addEventListener('keydown', e => {
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); }
@@ -57,11 +89,14 @@ code.addEventListener('keydown', e => {
     const line = code.value.slice(0, code.selectionStart).split('\n').pop();
     const opens = /^\s*(إذا|اذا|وإلا|والا|كرر|طالما|لكل|دالة)(\s|:|$)/.test(line);
     insert('\n' + line.match(/^ */)[0] + (opens ? '    ' : ''));
-  } else if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); insert('    '); }
+  } else if (e.key === 'Tab' && !e.shiftKey) {
+    e.preventDefault();
+    current ? complete(current.words[0]) : insert('    ');
+  }
   else if (e.key === 'Escape') code.blur();
 });
 
-for (const word of ['اطبع ', 'إذا ', 'وإلا', 'نهاية', 'لكل ', 'دالة ', ' = ', '"', '(', ')', '، ', '√', '²', '^', '×', '÷', '≤', '≥', 'π', 'ت']) {
+for (const word of ['اطبع ', 'إذا ', 'وإلا', 'نهاية', 'لكل ', 'دالة ', ' = ', '"', '(', ')', '، ', '√', '²', '^', '×', '÷', '≤', '≥', '٪', '٫', 'π', 'ت']) {
   const b = document.createElement('button');
   b.textContent = word.trim() || word;
   b.onclick = () => insert(word);

@@ -11,9 +11,9 @@ class YaseerKernel(Kernel):
 
     def __init__(self, **kw):
         super().__init__(**kw)
-        self.env = yaseer.make_env(self.write, lambda q: self.raw_input(q),
-            allowed=filter(None, os.environ.get('YASEER_READ', '').split(os.pathsep)),
-            databases=filter(None, os.environ.get('YASEER_DB', '').split(os.pathsep)))
+        paths = lambda name: filter(None, os.environ.get(name, '').split(os.pathsep))
+        self.env = yaseer.make_env(self.write, lambda q: self.raw_input(q), arabic=True,
+                                   allowed=paths('YASEER_READ'), databases=paths('YASEER_DB'))
 
     def write(self, *parts):
         # علامة RLM ليظهر السطر من اليمين
@@ -24,7 +24,7 @@ class YaseerKernel(Kernel):
                    allow_stdin=False, **kw):
         self._allow_stdin = allow_stdin  # ضروري حتى تعمل «اسأل»
         out = (lambda *a: None) if silent else self.write
-        ok = yaseer.run(code, out, self.env)
+        ok = yaseer.run(code, out, self.env, arabic=True)
         base = {'execution_count': self.execution_count}
         if ok:
             return {'status': 'ok', 'payload': [], 'user_expressions': {}, **base}

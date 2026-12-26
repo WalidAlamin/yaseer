@@ -23,7 +23,7 @@ def run_web(src, inputs, arabic, emit):
     def ask(prompt):
         if not lines: raise yaseer.خطأ('اكتب الإجابة في خانة «المدخلات» قبل التشغيل')
         value = lines.pop(0); out(prompt + value); return value
-    yaseer.run(src, out, yaseer.make_env(out, ask, arabic=arabic))
+    yaseer.run(src, out, yaseer.make_env(out, ask, arabic=arabic), arabic=arabic)
 `);
   return py;
 })();

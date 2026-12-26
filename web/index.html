@@ -16,6 +16,11 @@ button:disabled{opacity:.5}
 .editor{position:relative;height:50vh;background:var(--panel);border-radius:10px;overflow:hidden}
 .editor pre,.editor textarea{position:absolute;inset:0;margin:0;padding:12px;border:0;font:16px/1.9 system-ui,"Noto Naskh Arabic",Tahoma,sans-serif;white-space:pre;direction:rtl;text-align:right;letter-spacing:0;tab-size:4}
 .editor pre{overflow:hidden;pointer-events:none}
+.editor #hl,.editor textarea{right:44px;width:calc(100% - 44px)}
+.editor #lines{left:auto;width:44px;padding:12px 6px;color:var(--dim);border-left:1px solid #34405e;text-align:center}
+#complete{display:flex;gap:6px;overflow-x:auto;height:40px;margin-bottom:6px}
+#complete button{white-space:nowrap;padding:2px 12px;border-color:var(--gold)}
+#complete button:first-child{background:#3a3420}
 .editor textarea{background:transparent;color:transparent;caret-color:var(--gold);resize:none;outline:0;overflow:auto;width:100%;height:100%}
 .editor textarea::selection{background:#4a6fb555}
 .kw{color:#c792ea}.str{color:#7ee0a0}.num{color:#ff9e64}.com{color:var(--dim)}.lib{color:#6cc7ff}.const{color:#ff6b81}
@@ -29,19 +34,21 @@ button:disabled{opacity:.5}
 <div class="bar">
   <button id="run" disabled>▶ تشغيل</button>
   <button id="stop" disabled>■ إيقاف</button>
-  <label class="note"><input type="checkbox" id="arabic"> أرقام عربية</label>
+  <label class="note"><input type="checkbox" id="arabic" checked> أرقام عربية</label>
   <select id="examples" aria-label="أمثلة"><option value="">أمثلة…</option></select>
   <span id="status" class="note" role="status">جارٍ تحميل المفسّر…</span>
 </div>
 <div class="bar" id="keys"></div>
+<div id="complete" aria-label="اقتراحات الإكمال"></div>
 <div class="editor">
+  <pre aria-hidden="true" id="lines"></pre>
   <pre aria-hidden="true" id="hl"></pre>
   <textarea id="code" wrap="off" spellcheck="false" autocomplete="off" autocorrect="off" aria-label="شيفرة يسير"></textarea>
 </div>
 <div class="bar"><textarea id="inputs" rows="2" placeholder="المدخلات لأمر «اسأل»، كل إجابة في سطر"></textarea></div>
 <h3>النتيجة</h3>
 <div id="out" aria-live="polite"></div>
-<p class="note">Ctrl+Enter للتشغيل · يعمل البرنامج داخل متصفحك · قراءة الملفات غير متاحة هنا</p>
+<p class="note">Tab لقبول الاقتراح الأول · Ctrl+Enter للتشغيل · يعمل البرنامج داخل متصفحك · قراءة الملفات غير متاحة هنا</p>
 <script type="module" src="app.js"></script>
 </body>
 </html>
