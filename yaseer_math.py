@@ -1,5 +1,5 @@
 """مكتبة الرياضيات في يسير: بايثون فقط، لتعمل في الحاسوب والمتصفح."""
-import cmath, math
+import cmath, math, random
 import statistics
 from fractions import Fraction
 from yaseer_errors import خطأ
@@ -237,6 +237,7 @@ def ode2(f, x0, y0, d0, x1, n=1000):   # ص'' = د(س، ص، ص')
     return tidy(float(format(y, '.10g')))
 
 LIB = {
+    'عشوائي': random.randint,
     'باي': math.pi, 'ثابت_أويلر': math.e,
     'قرّب': lambda x, n=0: tidy(round(x, n)),
     'مطلق': abs, 'أس': power, 'جذر': lambda x: tidy(math.sqrt(x)),

@@ -15,6 +15,26 @@ const EXAMPLES = {
   'التشفير': 'المفتاح = مفتاح_جديد()\nسري = شفّر("موعدنا غداً"، المفتاح)\nاطبع فك_التشفير(سري، المفتاح)\n',
 };
 
+// الدروس تُقرأ من ملفاتها
+const LESSONS = [
+  '01_مرحبا',
+  '02_المتغيرات',
+  '03_الحساب',
+  '04_الإدخال',
+  '05_الشروط',
+  '06_التكرار',
+  '07_القوائم',
+  '08_الدوال',
+  '09_مشروع_الدرجات',
+  '10_لعبة_التخمين',
+];
+function addLessons() {
+  const group = document.createElement('optgroup');
+  group.label = 'دروس للمبتدئين';
+  for (const name of LESSONS) group.append(new Option(name.replace(/_/g, ' '), 'lesson:' + name));
+  $('examples').append(group);
+}
+
 function paint() {
   hl.innerHTML = highlight(code.value) + '\n ';
   sync();
@@ -48,9 +68,20 @@ for (const word of ['اطبع ', 'إذا ', 'وإلا', 'نهاية', 'لكل ',
   $('keys').append(b);
 }
 for (const name of Object.keys(EXAMPLES)) $('examples').add(new Option(name, name));
-$('examples').onchange = e => {
-  if (e.target.value) { code.value = EXAMPLES[e.target.value]; paint(); }
+addLessons();
+$('examples').onchange = async e => {
+  const choice = e.target.value;
   e.target.value = '';
+  if (!choice) return;
+  if (!choice.startsWith('lesson:')) code.value = EXAMPLES[choice];
+  else {
+    const file = encodeURIComponent('أمثلة') + '/' + encodeURIComponent('دروس') + '/'
+      + encodeURIComponent(choice.slice(7) + '.يسر');
+    const res = await fetch('../' + file).catch(() => null);
+    if (!res?.ok) { $('status').textContent = 'تعذر تحميل الدرس'; return; }
+    code.value = await res.text();
+  }
+  paint();
 };
 
 let worker, timer;

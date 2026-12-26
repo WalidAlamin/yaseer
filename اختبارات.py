@@ -1,5 +1,5 @@
 import os, unittest
-from yaseer import run
+from yaseer import run, make_env
 
 def go(src):
     out = []
@@ -79,5 +79,17 @@ class E(unittest.TestCase):
                  'ع=0\nدالة ز()\nع=ع+1\nنهاية\nز()': 'داخل الدالة'}
         for src, part in cases.items():
             self.assertIn(part, go(src)[-1], src)
+
+class X(unittest.TestCase):
+    def test_lessons_run(self):
+        import glob, builtins
+        answers = {'04': ['وليد', '2000'], '10': list(map(str, range(1, 11)))}
+        files = sorted(glob.glob('أمثلة/دروس/*.يسر'))
+        self.assertEqual(len(files), 10)
+        for path in files:
+            replies, out = iter(answers.get(os.path.basename(path)[:2], [])), []
+            write = lambda *a: out.append(' '.join(a))
+            env = make_env(write, lambda q: next(replies))
+            self.assertTrue(run(open(path, encoding='utf-8').read(), write, env), (path, out))
 
 unittest.main()
