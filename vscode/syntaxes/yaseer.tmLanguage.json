@@ -3,8 +3,13 @@
  "scopeName": "source.yaseer",
  "patterns": [
   {
-   "name": "comment.line.number-sign.yaseer",
-   "match": "#.*$"
+   "name": "comment.line.yaseer",
+   "match": "(#|//).*$"
+  },
+  {
+   "name": "comment.block.yaseer",
+   "begin": "/\\*",
+   "end": "\\*/"
   },
   {
    "name": "string.quoted.double.yaseer",

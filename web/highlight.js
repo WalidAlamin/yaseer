@@ -5,7 +5,7 @@ const LIB = 'معادلة_تفاضلية_ثانية|صافي_القيمة_الح
 const bare = s => s.replace(/[\u064b-\u065f\u0670\u0640]/g, '');
 const exact = list => new RegExp(`^(?:${list})$`);
 const TYPES = [['kw', exact(KW)], ['const', exact(CONST)], ['lib', exact(LIB)]];
-const TOKEN = /(#[^\n]*)|("[^"\n]*"?|«[^»\n]*»?)|(∫|[\p{L}_][\p{L}\p{M}\p{Nd}_\u0640]*)|(\p{Nd}+(?:[.٫]\p{Nd}+)?)/gu;
+const TOKEN = /((?:#|\/\/)[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|("[^"\n]*"?|«[^»\n]*»?)|(∫|[\p{L}_][\p{L}\p{M}\p{Nd}_\u0640]*)|(\p{Nd}+(?:[.٫]\p{Nd}+)?)/gu;
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 export function highlight(src) {

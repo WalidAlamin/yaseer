@@ -3,12 +3,13 @@
 import ast, hashlib, os, re, sys
 
 from yaseer_errors import خطأ
+from yaseer_messages import explain
 from yaseer_math import LIB as MATH, clean, tidy, power
 from yaseer_db import db_tools
 
 TASHKEEL = re.compile('[\u064b-\u065f\u0670\u0640]')
 
-TOKEN = re.compile(r'''(?P<skip>[ \t\r\u200e\u200f\u061c]+|\#[^\n]*)|(?P<nl>\n)
+TOKEN = re.compile(r'''(?P<skip>[ \t\r\u200e\u200f\u061c]+|(?:\#|//)[^\n]*)|(?P<block>/\*(?s:.*?)\*/)|(?P<open>/\*)|(?P<nl>\n)
  |(?P<imag>\d+(?:[.٫]\d+)?ت(?![\w\u064b-\u065f]))|(?P<num>\d+(?:[.٫]\d+)?)|(?P<sup>[⁰¹²³⁴-⁹]+)|(?P<str>"[^"\n]*"|«[^»\n]*»)
  |(?P<name>∫|(?![⁰¹²³⁴-⁹])[^\W\d](?:(?![⁰¹²³⁴-⁹])[\w\u064b-\u065f\u0670\u0640])*)
  |(?P<op>==|!=|<=|>=|[-+*/%=<>()\[\],،:^!√×÷≤≥≠])''', re.X)
@@ -21,9 +22,15 @@ def lex(src):
     out, pos, line = [], 0, 1
     while pos < len(src):
         m = TOKEN.match(src, pos)
-        if not m: raise خطأ(f'رمز غير مفهوم: {src[pos]}', line)
+        if not m:
+            if src[pos] in '"«': raise خطأ('نص غير مغلق: أضف علامة التنصيص في آخره', line)
+            raise خطأ(f'رمز غير مفهوم: {src[pos]}', line)
         k, v, pos = m.lastgroup, m.group(), m.end()
         if k == 'skip': continue
+        if k == 'open': raise خطأ('تعليق غير مغلق: أضف */ في آخره', line)
+        if k == 'block':
+            if '\n' in v: out.append(('nl', '\n', line))
+            line += v.count('\n'); continue
         if k == 'name':
             v = TASHKEEL.sub('', v)  # «شفّر» و«شفر» اسم واحد
             v = ALIAS.get(v, v)
@@ -54,32 +61,36 @@ class Parser:
         self.next(); return 'u_' + v
     def end_line(self):
         self.accept(':')
+        if self.cur[1] == '=': self.fail('للمقارنة استخدم == وليس =')
         if self.cur[0] != 'nl': self.fail(f'كلام زائد في آخر السطر: {self.cur[1]}')
         self.next()
-    def block(self, *stops):
+    def block(self, *stops, opened=None):
         body = []
         while True:
             while self.cur[0] == 'nl': self.next()
             if self.cur[0] == 'eof':
-                if stops: self.fail('نسيت كلمة «نهاية»')
+                if stops: raise خطأ(f'نسيت كلمة «نهاية» للكتلة التي تبدأ في السطر {opened}', opened)
                 return body
             if any(self.is_(s) for s in stops): return body or [self.at(ast.Pass(), self.cur[2])]
             body.append(self.statement())
     def closed(self):
-        self.end_line(); body = self.block('نهاية'); self.expect('نهاية'); return body
+        line = self.cur[2]; self.end_line()
+        body = self.block('نهاية', opened=line); self.expect('نهاية'); return body
     def statement(self):
         line = self.cur[2]
+        if self.is_('نهاية'): self.fail('«نهاية» زائدة: لا توجد كتلة مفتوحة لتغلقها')
+        if self.is_('وإلا'): self.fail('«وإلا» دون «إذا» قبلها')
         if self.accept('اطبع'):
             args = [self.expr()]
             while self.accept(','): args.append(self.expr())
             node = ast.Expr(self.call('_print', args, line))
         elif self.accept('إذا'):
             test = self.expr(); self.end_line()
-            body = self.block('وإلا', 'نهاية'); other = []
+            body = self.block('وإلا', 'نهاية', opened=line); other = []
             if self.accept('وإلا'):
                 if self.is_('إذا'):
                     return self.at(ast.If(test, body, [self.statement()]), line)
-                self.end_line(); other = self.block('نهاية')
+                self.end_line(); other = self.block('نهاية', opened=line)
             self.expect('نهاية'); node = ast.If(test, body, other)
         elif self.accept('كرر'):
             n = self.expr(); self.expect('مرات'); self.depth += 1
@@ -112,7 +123,7 @@ class Parser:
                     node = ast.Expr(self.call('_set', [*e.args, self.expr()], line))
                 else: self.fail('لا يمكن الإسناد إلى هذا')
             else: node = ast.Expr(e)
-        if self.cur[0] != 'nl': self.fail(f'كلام زائد: {self.cur[1]}')
+        if self.cur[0] != 'nl': self.fail(f'لم أفهم «{self.cur[1]}» هنا. ربما نسيت فاصلة أو عملية قبلها')
         return self.at(node, line)
     def call(self, fn, args, line):
         return self.at(ast.Call(self.at(ast.Name(fn, ast.Load()), line), args, []), line)
@@ -235,6 +246,8 @@ LIB = {
 }
 LIB.update(MATH)
 LIB = {TASHKEEL.sub('', k): v for k, v in LIB.items()}
+for _name, _f in LIB.items():
+    if getattr(_f, '__name__', '') == '<lambda>': _f.__qualname__ = 'u_' + _name
 
 def fernet():
     try: from cryptography.fernet import Fernet
@@ -280,6 +293,13 @@ def make_env(out=print, ask=input, allowed=(), databases=(), arabic=False):
             **file_tools(allowed),
             **{'u_' + TASHKEEL.sub('', k): v for k, v in db_tools(databases).items()}}
 
+def assigned(src):
+    """الأسماء التي يعرّفها البرنامج، لاقتراح التصحيح"""
+    try: t = lex(src)
+    except خطأ: return []
+    return [v for i, (k, v, _) in enumerate(t[:-1]) if k == 'name' and v not in RESERVED
+            and (t[i+1][1] == '=' or i and t[i-1][1] in ('دالة', 'لكل'))]
+
 def run(src, out=print, env=None, allowed=(), databases=(), arabic=False):
     try:
         p = Parser(lex(src))
@@ -293,26 +313,14 @@ def run(src, out=print, env=None, allowed=(), databases=(), arabic=False):
         return True
     except Exception as e: error = e
     except KeyboardInterrupt as e: error = e
-    msg, line = explain(error)
+    known = [*LIB, *assigned(src), *(k[2:] for k in (env or {}) if k.startswith('u_'))]
+    msg, line = explain(error, known)
     tb = error.__traceback__
     while tb:
         if tb.tb_frame.f_code.co_filename == '<يسير>': line = tb.tb_lineno
         tb = tb.tb_next
     out(f'خطأ{f" في السطر {line}" if line else ""}: {msg}')
     return False
-
-def explain(e):
-    if isinstance(e, خطأ): return str(e), e.line
-    if isinstance(e, SyntaxError): return 'تركيب غير صحيح (ربما «أرجع» خارج دالة)', e.lineno
-    if isinstance(e, NameError): return f"اسم غير معروف: {str(e).split(chr(39))[1].removeprefix('u_')}", None
-    if isinstance(e, ValueError): return 'قيمة خارج مجال الدالة', None
-    table = {KeyError: 'المفتاح غير موجود في القاموس',
-             ZeroDivisionError: 'لا يمكن القسمة على صفر', IndexError: 'الموضع خارج القائمة',
-             TypeError: 'نوعان لا يتوافقان (استخدم «عدد» أو «نص»)',
-             RecursionError: 'الدالة تستدعي نفسها بلا توقف', MemoryError: 'القيمة أكبر من اللازم',
-             OverflowError: 'القيمة أكبر من اللازم', EOFError: 'أُوقف البرنامج',
-             KeyboardInterrupt: 'أُوقف البرنامج'}
-    return table.get(type(e), 'تعذر تنفيذ البرنامج'), None
 
 def main():
     args, allowed, databases = sys.argv[1:], [], []

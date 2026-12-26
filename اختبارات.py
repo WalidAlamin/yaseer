@@ -67,4 +67,17 @@ class S(unittest.TestCase):
         out = []; run('اطبع 3.5، [12]', lambda *a: out.append(' '.join(a)), arabic=True)
         self.assertEqual(out, ['٣٫٥ [١٢]'])
 
+class E(unittest.TestCase):
+    def test_comments(self):
+        self.assertEqual(go('# أ\n// ب\n/* ج\nد */\nاطبع 1 // هـ\nاطبع /* و */ 2\nاطبع "// ليس تعليقاً /*"'), ['1', '2', '// ليس تعليقاً /*'])
+    def test_line_after_block(self): self.assertIn('السطر 4', go('/*\n\n*/\nاطبع 1/0')[0])
+    def test_messages(self):
+        cases = {'اطبع "أ': 'غير مغلق', '/* أ': 'تعليق غير مغلق', 'إذا 1 = 1\nنهاية': '==', 'نهاية': 'زائدة',
+                 'وإلا': 'دون «إذا»', 'كرر 3 مرات\nاطبع 1': 'السطر 1', 'العداد=1\nاطبع العدد': 'هل تقصد «العداد»',
+                 'اطبع طول(5)': '«طول»', 'دالة ف(س)\nأرجع س\nنهاية\nف(1،2)': '«ف»', 'اطبع جذر()': '«جذر»',
+                 'س=5\nس(1)': 'ليس دالة', 'لكل ع في 5\nنهاية': '«لكل»', 'اطبع 3 > "أ"': 'المقارنة',
+                 'ع=0\nدالة ز()\nع=ع+1\nنهاية\nز()': 'داخل الدالة'}
+        for src, part in cases.items():
+            self.assertIn(part, go(src)[-1], src)
+
 unittest.main()

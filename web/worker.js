@@ -3,7 +3,7 @@ const BASE = 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/';
 const ready = (async () => {
   const { loadPyodide } = await import(BASE + 'pyodide.mjs');
   const py = await loadPyodide({ indexURL: BASE });
-  for (const name of ['yaseer_errors.py', 'yaseer_math.py', 'yaseer_db.py', 'yaseer.py']) {
+  for (const name of ['yaseer_errors.py', 'yaseer_messages.py', 'yaseer_math.py', 'yaseer_db.py', 'yaseer.py']) {
     const res = await fetch('../' + name, { cache: 'no-cache' });
     if (!res.ok) throw new Error(name);
     py.FS.writeFile(name, await res.text());
