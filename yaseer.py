@@ -6,6 +6,7 @@ from yaseer_errors import خطأ
 from yaseer_messages import explain
 from yaseer_math import LIB as MATH, clean, tidy, power
 from yaseer_db import db_tools
+from yaseer_text import diacritize
 
 TASHKEEL = re.compile('[\u064b-\u065f\u0670\u0640]')
 
@@ -19,7 +20,7 @@ ALIAS = {'اذا':'إذا','والا':'وإلا','او':'أو','ارجع':'أر�
 RESERVED = {'اطبع','إذا','وإلا','نهاية','كرر','مرات','طالما','لكل','في','دالة','أرجع','و','أو','ليس','صح','خطأ'}
 
 def lex(src):
-    out, pos, line = [], 0, 1
+    out, pos, line, opened = [], 0, 1, []  # أسطر الأقواس المفتوحة
     while pos < len(src):
         m = TOKEN.match(src, pos)
         if not m:
@@ -35,8 +36,11 @@ def lex(src):
             v = TASHKEEL.sub('', v)  # «شفّر» و«شفر» اسم واحد
             v = ALIAS.get(v, v)
         if k == 'op': v = SYMBOLS.get(v, v)
-        out.append((k, v, line))
+        if k == 'op' and v in '([': opened.append(line)
+        if k == 'op' and v in ')]' and opened: opened.pop()
+        if not (k == 'nl' and opened): out.append((k, v, line))
         if k == 'nl': line += 1
+    if opened: raise خطأ('قوس مفتوح لم يُغلق: أضف ) أو ]', opened[0])
     return out + [('nl', '\n', line), ('eof', '', line)]
 
 class Parser:
@@ -256,6 +260,7 @@ LIB = {
     'فك_التشفير': lambda token, key: decrypt(token, key),
 }
 LIB.update(MATH)
+LIB['شكّل'] = diacritize
 LIB = {TASHKEEL.sub('', k): v for k, v in LIB.items()}
 for _name, _f in LIB.items():
     if getattr(_f, '__name__', '') == '<lambda>': _f.__qualname__ = 'u_' + _name

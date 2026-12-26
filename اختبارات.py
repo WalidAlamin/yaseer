@@ -1,5 +1,5 @@
-import os, unittest
-from yaseer import run, make_env
+import importlib.util, os, unittest
+from yaseer import run, make_env, TASHKEEL
 
 def go(src):
     out = []
@@ -99,5 +99,19 @@ class A(unittest.TestCase):
         run(src, lambda *a: out.append(' '.join(a)), arabic=True)
         self.assertEqual(out[:3], ['عندي ٣ كتب بسعر ٢٫٥', '[غرفة ١٢]', '١٠.٠.٠.٥ و abc123'])
         self.assertIn('(٢)', out[3])
+
+class T2(unittest.TestCase):
+    def test_keep_manual(self):
+        from yaseer_text import keep_manual
+        self.assertEqual(keep_manual('المُشَكَّلة هنا', 'المُشْكِلَةُ هُنَا'), 'المُشَكَّلة هُنَا')
+    @unittest.skipUnless(importlib.util.find_spec('text2tashkeel'), 'text2tashkeel غير مثبت')
+    def test_diacritize(self):
+        out = go('اطبع شكّل("العلم نور")')[0]
+        self.assertEqual(TASHKEEL.sub('', out), 'العلم نور'); self.assertNotEqual(out, 'العلم نور')
+
+class L(unittest.TestCase):
+    def test_multiline_list(self):
+        self.assertEqual(go('ق = [\n 1،\n 2\n]\nاطبع ق'), ['[1، 2]'])
+        self.assertIn('السطر 4', go('ق = [\n1\n]\nاطبع 1/0')[0])
 
 unittest.main()
