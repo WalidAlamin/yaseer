@@ -49,4 +49,22 @@ class D(unittest.TestCase):
             self.assertTrue(go(f'ق=قاعدة("ذاكرة")\nاستعلم(ق،"{sql}")')[0].startswith('خطأ'), sql)
         self.assertFalse(os.path.exists('x.db'))
 
+class S(unittest.TestCase):
+    def check(self, src, result): self.assertEqual(go(src), [result])
+    def test_stats(self): self.check('د=[2،4،4،4،5،5،7،9]\nاطبع متوسط(د)، وسيط(د)، منوال(د)، تباين(د)، σ(د)', '5 4.5 [4] 4 2')
+    def test_regression(self): self.check('اطبع خط_الانحدار([1،2،3]،[3،5،7])، معامل_الارتباط([1،2،3]،[3،5،7])', '[2، 1] 1')
+    def test_counting(self): self.check('اطبع ق(5،2)، ل(5،2)، 5!', '10 20 120')
+    def test_complex(self): self.check('ع=3+4ت\nاطبع ع، مقياس(ع)، مرافق(ع)، ت²', '3 + 4ت 5 3 - 4ت -1')
+    def test_quadratic(self): self.check('اطبع حل_تربيعية(1،-2،5)', '[1 + 2ت، 1 - 2ت]')
+    def test_symbols(self): self.check('اطبع √16، 2^3، -2²، 6×2÷3، 3≥2، 1≠1', '4 8 -4 4 صح خطأ')
+    def test_power_names(self): self.check('س=3\nاطبع س²+√(س²)', '12')
+    def test_not_equal(self): self.check('اطبع 3!=6', 'صح')
+    def test_trig_names(self): self.check('اطبع ظتا(45)، قا(60)، قتا(30)', '1 2 2')
+    def test_ode(self):
+        self.check('دالة د(س،ص)\nأرجع ص\nنهاية\nاطبع قرّب(معادلة_تفاضلية(د،0،1،1)،6)', '2.718282')
+        self.check('دالة د(س،ص،م)\nأرجع -ص\nنهاية\nاطبع قرّب(معادلة_تفاضلية_ثانية(د،0،0،1،π/2)،6)', '1')
+    def test_arabic_digits(self):
+        out = []; run('اطبع 3.5، [12]', lambda *a: out.append(' '.join(a)), arabic=True)
+        self.assertEqual(out, ['٣٫٥ [١٢]'])
+
 unittest.main()

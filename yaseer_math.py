@@ -1,5 +1,6 @@
 """مكتبة الرياضيات في يسير: بايثون فقط، لتعمل في الحاسوب والمتصفح."""
-import math
+import cmath, math
+import statistics
 from fractions import Fraction
 from yaseer_errors import خطأ
 
@@ -13,11 +14,20 @@ def tidy(x):
         if x.is_integer() and abs(x) < 1e15: return int(x)
     return x
 
+def clean(z):
+    """يعيد العدد المركب حقيقياً إن انعدم جزؤه التخيلي"""
+    if isinstance(z, complex):
+        scale = max(1, abs(z)) * 1e-12
+        if abs(z.imag) < scale: return tidy(z.real)
+        return complex(0 if abs(z.real) < scale else z.real, z.imag)
+    return tidy(z)
+
 # ---------- دوال أساسية ومثلثات ----------
 def power(a, b):
     if isinstance(a, int) and isinstance(b, int) and b > 0:
         if a.bit_length() * b > 10_000: raise خطأ('الأس أكبر من اللازم')
         return a ** b
+    if isinstance(a, complex) or isinstance(b, complex): return clean(a ** b)
     return tidy(math.pow(a, b))
 
 def trig(f):   # بالدرجات
@@ -151,6 +161,81 @@ def irr(flows):
     f = lambda r: sum(c / (1 + r) ** i for i, c in enumerate(flows))
     return tidy(round(solve(f, -0.99, 10) * 100, 4))
 
+# ---------- الإحصاء والاحتمالات ----------
+def values(data):
+    if not isinstance(data, list) or not data: raise خطأ('أحتاج قائمة أعداد غير فارغة')
+    return data
+
+def median(d): return tidy(statistics.median(values(d)))
+def mode(d): return statistics.multimode(values(d))
+
+def variance(d, sample=False):
+    if sample and len(values(d)) < 2: raise خطأ('تباين العينة يحتاج قيمتين على الأقل')
+    return tidy((statistics.variance if sample else statistics.pvariance)(values(d)))
+
+def std(d, sample=False): return tidy(math.sqrt(variance(d, sample)))
+
+def quartiles(d):   # طريقة المناهج: وسيط كل نصف
+    s = sorted(values(d))
+    if len(s) < 2: raise خطأ('الربيعيات تحتاج قيمتين على الأقل')
+    half = len(s) // 2
+    return [median(s[:half]), median(s), median(s[-half:])]
+
+def regression(x, y):   # ص = أ س + ب
+    if len(x) != len(y) or len(set(x)) < 2: raise خطأ('أحتاج قائمتين متساويتين بقيم س مختلفة')
+    mx, my = sum(x) / len(x), sum(y) / len(y)
+    a = sum((i-mx)*(j-my) for i, j in zip(x, y)) / sum((i-mx)**2 for i in x)
+    return [tidy(a), tidy(my - a*mx)]
+
+def correlation(x, y):
+    a = regression(x, y)[0]
+    if len(set(y)) < 2: raise خطأ('لا يوجد ارتباط لقيم ص ثابتة')
+    return tidy(float(format(a * statistics.pstdev(x) / statistics.pstdev(y), '.10g')))
+
+def choose(f):
+    def g(n, r):
+        if not (isinstance(n, int) and isinstance(r, int) and 0 <= r <= n <= 1000):
+            raise خطأ('يشترط ٠ ≤ ر ≤ ن ≤ ١٠٠٠')
+        return f(n, r)
+    return g
+
+# ---------- الأعداد المركبة ----------
+def complex_sqrt(z): return clean(cmath.sqrt(z))
+def argument(z): return tidy(math.degrees(cmath.phase(z)))
+def polar(r, angle): return clean(cmath.rect(r, math.radians(angle)))
+
+def quadratic(a, b, c):
+    if a == 0: raise خطأ('معامل س² لا يساوي صفراً')
+    d = cmath.sqrt(b*b - 4*a*c)
+    return [clean((-b + d) / (2*a)), clean((-b - d) / (2*a))]
+
+# ---------- المعادلات التفاضلية (رونج-كوتا، حل عددي) ----------
+def ode_path(f, x0, y0, x1, n=100):
+    if not isinstance(n, int) or not 1 <= n <= 10_000: raise خطأ('عدد الخطوات بين ١ و١٠٠٠٠')
+    h, x, y, path = (x1 - x0) / n, x0, y0, [[x0, y0]]
+    for i in range(1, n + 1):
+        k1 = f(x, y); k2 = f(x + h/2, y + h*k1/2)
+        k3 = f(x + h/2, y + h*k2/2); k4 = f(x + h, y + h*k3)
+        y += h * (k1 + 2*k2 + 2*k3 + k4) / 6
+        x = x0 + i*h
+        path.append([tidy(x), tidy(float(format(y, '.10g')))])
+    return path
+
+def ode(f, x0, y0, x1, n=1000): return ode_path(f, x0, y0, x1, n)[-1][1]
+
+def ode2(f, x0, y0, d0, x1, n=1000):   # ص'' = د(س، ص، ص')
+    if not isinstance(n, int) or not 1 <= n <= 10_000: raise خطأ('عدد الخطوات بين ١ و١٠٠٠٠')
+    h, y, v = (x1 - x0) / n, y0, d0
+    for i in range(n):
+        x = x0 + i*h
+        a1, b1 = v, f(x, y, v)
+        a2, b2 = v + h*b1/2, f(x + h/2, y + h*a1/2, v + h*b1/2)
+        a3, b3 = v + h*b2/2, f(x + h/2, y + h*a2/2, v + h*b2/2)
+        a4, b4 = v + h*b3, f(x + h, y + h*a3, v + h*b3)
+        y += h * (a1 + 2*a2 + 2*a3 + a4) / 6
+        v += h * (b1 + 2*b2 + 2*b3 + b4) / 6
+    return tidy(float(format(y, '.10g')))
+
 LIB = {
     'باي': math.pi, 'ثابت_أويلر': math.e,
     'قرّب': lambda x, n=0: tidy(round(x, n)),
@@ -171,9 +256,34 @@ LIB = {
     'رتبة': lambda m: reduce(matrix(m), len(m[0]))[1],
     'حل_معادلات': linear_system, 'ضرب_قياسي': dot,
     'طول_متجه': lambda v: tidy(math.sqrt(sum(x*x for x in v))),
+    'وسيط': median, 'منوال': mode, 'تباين': variance, 'انحراف_معياري': std,
+    'تباين_العينة': lambda d: variance(d, True), 'انحراف_العينة': lambda d: std(d, True),
+    'المدى': lambda d: tidy(max(values(d)) - min(d)), 'ربيعيات': quartiles,
+    'خط_الانحدار': regression, 'معامل_الارتباط': correlation,
+    'توافيق': choose(math.comb), 'تباديل': choose(math.perm),
+    'ت': 1j, 'جذر_مركب': complex_sqrt, 'الحقيقي': lambda z: tidy(complex(z).real),
+    'التخيلي': lambda z: tidy(complex(z).imag), 'مرافق': lambda z: clean(z.conjugate()),
+    'مقياس': lambda z: tidy(abs(z)), 'سعة': argument, 'قطبي': polar,
+    'حل_تربيعية': quadratic,
+    'معادلة_تفاضلية': ode, 'مسار_الحل': ode_path, 'معادلة_تفاضلية_ثانية': ode2,
     'فائدة_بسيطة': lambda p, r, t: money(p * r / 100 * t),
     'فائدة_مركبة': compound, 'قسط_شهري': monthly_payment,
     'القيمة_المستقبلية': compound,
     'القيمة_الحالية': lambda f, r, t: money(f / (1 + r / 100) ** t),
     'صافي_القيمة_الحالية': npv, 'معدل_العائد_الداخلي': irr,
 }
+
+def reciprocal(name):
+    def g(d):
+        v = LIB[name](d)
+        if v == 0: raise خطأ('النسبة غير معرّفة عند هذه الزاوية')
+        return tidy(1 / v)
+    return g
+
+# الرموز كما تظهر في المناهج العربية
+LIB.update({
+    'ظتا': lambda d: LIB['ظا'](90 - d), 'قا': reciprocal('جتا'), 'قتا': reciprocal('جا'),
+    'π': math.pi, 'ط': math.pi, 'ه': math.e,
+    'لو_ه': LIB['لط'], 'نها': limit, 'مج': LIB['مجموع'], 'Σ': LIB['مجموع'], '∫': integral,
+    'ق': LIB['توافيق'], 'ل': LIB['تباديل'], 'σ': std,
+})

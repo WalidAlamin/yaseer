@@ -3,15 +3,17 @@
 import ast, hashlib, os, re, sys
 
 from yaseer_errors import خطأ
-from yaseer_math import LIB as MATH
+from yaseer_math import LIB as MATH, clean, tidy, power
 from yaseer_db import db_tools
 
 TASHKEEL = re.compile('[\u064b-\u065f\u0670\u0640]')
 
 TOKEN = re.compile(r'''(?P<skip>[ \t\r\u200e\u200f\u061c]+|\#[^\n]*)|(?P<nl>\n)
- |(?P<num>\d+(?:[.٫]\d+)?)|(?P<str>"[^"\n]*"|«[^»\n]*»)
- |(?P<name>[^\W\d][\w\u064b-\u065f\u0670]*)
- |(?P<op>==|!=|<=|>=|[-+*/%=<>()\[\],،:])''', re.X)
+ |(?P<imag>\d+(?:[.٫]\d+)?ت(?![\w\u064b-\u065f]))|(?P<num>\d+(?:[.٫]\d+)?)|(?P<sup>[⁰¹²³⁴-⁹]+)|(?P<str>"[^"\n]*"|«[^»\n]*»)
+ |(?P<name>∫|(?![⁰¹²³⁴-⁹])[^\W\d](?:(?![⁰¹²³⁴-⁹])[\w\u064b-\u065f\u0670\u0640])*)
+ |(?P<op>==|!=|<=|>=|[-+*/%=<>()\[\],،:^!√×÷≤≥≠])''', re.X)
+SYMBOLS = {'،':',', '×':'*', '÷':'/', '≤':'<=', '≥':'>=', '≠':'!='}
+SUPER = str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹', '0123456789')
 ALIAS = {'اذا':'إذا','والا':'وإلا','او':'أو','ارجع':'أرجع','اطبع':'اطبع','الى':'إلى'}
 RESERVED = {'اطبع','إذا','وإلا','نهاية','كرر','مرات','طالما','لكل','في','دالة','أرجع','و','أو','ليس','صح','خطأ'}
 
@@ -25,7 +27,7 @@ def lex(src):
         if k == 'name':
             v = TASHKEEL.sub('', v)  # «شفّر» و«شفر» اسم واحد
             v = ALIAS.get(v, v)
-        if v == '،': v = ','
+        if k == 'op': v = SYMBOLS.get(v, v)
         out.append((k, v, line))
         if k == 'nl': line += 1
     return out + [('nl', '\n', line), ('eof', '', line)]
@@ -134,6 +136,16 @@ class Parser:
     def unary(self):
         line = self.cur[2]
         if self.accept('-'): return self.at(ast.UnaryOp(ast.USub(), self.unary()), line)
+        if self.accept('√'): return self.call('_sqrt', [self.unary()], line)
+        node = self.postfix()
+        # الأس أسبق من السالب: -٢² = -٤
+        if self.cur[0] == 'sup':
+            n = self.at(ast.Constant(int(self.next()[1].translate(SUPER))), line)
+            node = self.call('_pow', [node, n], line)
+        if self.accept('^'): node = self.call('_pow', [node, self.unary()], line)
+        return node
+    def postfix(self):
+        line = self.cur[2]
         node = self.atom()
         while True:
             if self.accept('('): node = self.at(ast.Call(node, self.items(')'), []), line)
@@ -141,6 +153,7 @@ class Parser:
                 idx = self.expr(); self.expect(']')
                 # الترقيم يبدأ من 1
                 node = self.call('_get', [node, idx], line)
+            elif self.accept('!'): node = self.call('_fact', [node], line)
             else: return node
     def items(self, close):
         out = []
@@ -153,6 +166,9 @@ class Parser:
         if k == 'num':
             self.next(); v = v.replace('٫','.')
             return self.at(ast.Constant(float(v) if '.' in v else int(v)), line)
+        if k == 'imag':
+            self.next()
+            return self.at(ast.Constant(complex(0, float(v[:-1].replace('٫','.')))), line)
         if k == 'str': self.next(); return self.at(ast.Constant(v[1:-1]), line)
         if v in ('صح','خطأ'): self.next(); return self.at(ast.Constant(v == 'صح'), line)
         if self.accept('('):
@@ -160,13 +176,26 @@ class Parser:
         if self.accept('['): return self.at(ast.List(self.items(']'), ast.Load()), line)
         return self.at(ast.Name(self.name(), ast.Load()), line)
 
-def show(v):
+DIGITS = str.maketrans('0123456789.', '٠١٢٣٤٥٦٧٨٩٫')
+
+def show(v, arabic=False):
+    rec = lambda x: show(x, arabic)
     if v is True: return 'صح'
     if v is False: return 'خطأ'
     if v is None: return 'لا شيء'
-    if isinstance(v, list): return '[' + '، '.join(map(show, v)) + ']'
-    if isinstance(v, dict): return '{' + '، '.join(f'{show(k)}: {show(x)}' for k, x in v.items()) + '}'
-    if isinstance(v, float): return format(v, '.12g')
+    if isinstance(v, list): return '[' + '، '.join(map(rec, v)) + ']'
+    if isinstance(v, dict): return '{' + '، '.join(f'{rec(k)}: {rec(x)}' for k, x in v.items()) + '}'
+    if isinstance(v, complex):
+        z = clean(v)
+        if isinstance(z, complex):
+            re_, im = tidy(z.real), tidy(z.imag)
+            unit = ('' if abs(im) == 1 else rec(abs(im))) + 'ت'
+            if re_ == 0: return ('-' if im < 0 else '') + unit
+            return f"{rec(re_)} {'-' if im < 0 else '+'} {unit}"
+        v = z
+    if isinstance(v, (int, float)):
+        text = format(v, '.12g') if isinstance(v, float) else str(v)
+        return text.translate(DIGITS) if arabic else text
     return str(v)
 
 def index(i):
@@ -239,18 +268,19 @@ def file_tools(allowed):
     return {'u_اقرأ': lambda p: read(p).decode('utf-8-sig', 'replace').splitlines(),
             'u_بصمة_ملف': lambda p: hashlib.sha256(read(p)).hexdigest()}
 
-def make_env(out=print, ask=input, allowed=(), databases=()):
+def make_env(out=print, ask=input, allowed=(), databases=(), arabic=False):
     # لا يصل البرنامج إلا إلى ما في هذا القاموس
     return {'__builtins__': {}, '_get': get, '_set': put,
             '_times': lambda n: range(n),
-            '_print': lambda *a: out(*map(show, a)),
-            '_show': lambda v: None if v is None else out(show(v)),
+            '_print': lambda *a: out(*(show(x, arabic) for x in a)),
+            '_show': lambda v: None if v is None else out(show(v, arabic)),
+            '_pow': power, '_sqrt': MATH['جذر'], '_fact': MATH['مضروب'],
             **{'u_'+k: v for k, v in LIB.items()},
             'u_اسأل': lambda q='': ask(q + ' '),
             **file_tools(allowed),
             **{'u_' + TASHKEEL.sub('', k): v for k, v in db_tools(databases).items()}}
 
-def run(src, out=print, env=None, allowed=(), databases=()):
+def run(src, out=print, env=None, allowed=(), databases=(), arabic=False):
     try:
         p = Parser(lex(src))
         body = p.block()
@@ -259,7 +289,7 @@ def run(src, out=print, env=None, allowed=(), databases=()):
             last = body[-1]
             last.value = p.call('_show', [last.value], last.lineno)
         code = compile(ast.Module(body=body, type_ignores=[]), '<يسير>', 'exec')
-        exec(code, make_env(out, allowed=allowed, databases=databases) if env is None else env)
+        exec(code, make_env(out, allowed=allowed, databases=databases, arabic=arabic) if env is None else env)
         return True
     except Exception as e: error = e
     except KeyboardInterrupt as e: error = e
@@ -286,11 +316,13 @@ def explain(e):
 
 def main():
     args, allowed, databases = sys.argv[1:], [], []
+    arabic = '--أرقام-عربية' in args
+    args = [a for a in args if a != '--أرقام-عربية']
     flags = {'--اقرأ': allowed, '--read': allowed, '--قاعدة': databases, '--db': databases}
     while len(args) >= 2 and args[0] in flags:
         flags[args[0]].append(args[1]); args = args[2:]
     if len(args) != 1: sys.exit('الاستخدام: python yaseer.py [--اقرأ ملف] [--قاعدة ملف] برنامج.يسر')
     with open(args[0], encoding='utf-8-sig') as f:
-        sys.exit(0 if run(f.read(), allowed=allowed, databases=databases) else 1)
+        sys.exit(0 if run(f.read(), allowed=allowed, databases=databases, arabic=arabic) else 1)
 
 if __name__ == '__main__': main()

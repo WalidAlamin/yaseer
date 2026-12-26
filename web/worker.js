@@ -13,7 +13,7 @@ import sys
 sys.path.insert(0, '.')
 import yaseer
 
-def run_web(src, inputs, emit):
+def run_web(src, inputs, arabic, emit):
     lines, count = inputs.split('\\n') if inputs else [], 0
     def out(*parts):
         nonlocal count
@@ -23,7 +23,7 @@ def run_web(src, inputs, emit):
     def ask(prompt):
         if not lines: raise yaseer.خطأ('اكتب الإجابة في خانة «المدخلات» قبل التشغيل')
         value = lines.pop(0); out(prompt + value); return value
-    yaseer.run(src, out, yaseer.make_env(out, ask))
+    yaseer.run(src, out, yaseer.make_env(out, ask, arabic=arabic))
 `);
   return py;
 })();
@@ -35,7 +35,7 @@ onmessage = async ({ data }) => {
     if (/مفتاح_جديد|ش[\u064b-\u065f]*ف[\u064b-\u065f]*ر|فك_التشفير/.test(data.code))
       await py.loadPackage('cryptography');
     await py.loadPackagesFromImports('import sqlite3');
-    py.globals.get('run_web')(data.code, data.inputs, text => postMessage({ type: 'out', text }));
+    py.globals.get('run_web')(data.code, data.inputs, data.arabic, text => postMessage({ type: 'out', text }));
   } catch (e) {
     postMessage({ type: 'out', text: 'تعذر التشغيل. تحقق من الاتصال بالإنترنت.' });
   }
