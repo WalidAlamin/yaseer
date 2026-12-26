@@ -2,9 +2,9 @@
 """يسير: لغة برمجة عربية بسيطة. الاستخدام: python yaseer.py برنامج.يسر"""
 import ast, hashlib, os, re, sys
 
-class خطأ(Exception):
-    def __init__(self, msg, line=None):
-        super().__init__(msg); self.line = line
+from yaseer_errors import خطأ
+from yaseer_math import LIB as MATH
+from yaseer_db import db_tools
 
 TASHKEEL = re.compile('[\u064b-\u065f\u0670\u0640]')
 
@@ -166,6 +166,7 @@ def show(v):
     if v is None: return 'لا شيء'
     if isinstance(v, list): return '[' + '، '.join(map(show, v)) + ']'
     if isinstance(v, dict): return '{' + '، '.join(f'{show(k)}: {show(x)}' for k, x in v.items()) + '}'
+    if isinstance(v, float): return format(v, '.12g')
     return str(v)
 
 def index(i):
@@ -203,6 +204,7 @@ LIB = {
     'شفّر': lambda s, key: cipher(key).encrypt(s.encode()).decode(),
     'فك_التشفير': lambda token, key: decrypt(token, key),
 }
+LIB.update(MATH)
 LIB = {TASHKEEL.sub('', k): v for k, v in LIB.items()}
 
 def fernet():
@@ -237,7 +239,7 @@ def file_tools(allowed):
     return {'u_اقرأ': lambda p: read(p).decode('utf-8-sig', 'replace').splitlines(),
             'u_بصمة_ملف': lambda p: hashlib.sha256(read(p)).hexdigest()}
 
-def make_env(out=print, ask=input, allowed=()):
+def make_env(out=print, ask=input, allowed=(), databases=()):
     # لا يصل البرنامج إلا إلى ما في هذا القاموس
     return {'__builtins__': {}, '_get': get, '_set': put,
             '_times': lambda n: range(n),
@@ -245,9 +247,10 @@ def make_env(out=print, ask=input, allowed=()):
             '_show': lambda v: None if v is None else out(show(v)),
             **{'u_'+k: v for k, v in LIB.items()},
             'u_اسأل': lambda q='': ask(q + ' '),
-            **file_tools(allowed)}
+            **file_tools(allowed),
+            **{'u_' + TASHKEEL.sub('', k): v for k, v in db_tools(databases).items()}}
 
-def run(src, out=print, env=None, allowed=()):
+def run(src, out=print, env=None, allowed=(), databases=()):
     try:
         p = Parser(lex(src))
         body = p.block()
@@ -256,7 +259,7 @@ def run(src, out=print, env=None, allowed=()):
             last = body[-1]
             last.value = p.call('_show', [last.value], last.lineno)
         code = compile(ast.Module(body=body, type_ignores=[]), '<يسير>', 'exec')
-        exec(code, make_env(out, allowed=allowed) if env is None else env)
+        exec(code, make_env(out, allowed=allowed, databases=databases) if env is None else env)
         return True
     except Exception as e: error = e
     except KeyboardInterrupt as e: error = e
@@ -272,6 +275,7 @@ def explain(e):
     if isinstance(e, خطأ): return str(e), e.line
     if isinstance(e, SyntaxError): return 'تركيب غير صحيح (ربما «أرجع» خارج دالة)', e.lineno
     if isinstance(e, NameError): return f"اسم غير معروف: {str(e).split(chr(39))[1].removeprefix('u_')}", None
+    if isinstance(e, ValueError): return 'قيمة خارج مجال الدالة', None
     table = {KeyError: 'المفتاح غير موجود في القاموس',
              ZeroDivisionError: 'لا يمكن القسمة على صفر', IndexError: 'الموضع خارج القائمة',
              TypeError: 'نوعان لا يتوافقان (استخدم «عدد» أو «نص»)',
@@ -281,11 +285,12 @@ def explain(e):
     return table.get(type(e), 'تعذر تنفيذ البرنامج'), None
 
 def main():
-    args, allowed = sys.argv[1:], []
-    while len(args) >= 2 and args[0] in ('--اقرأ', '--read'):
-        allowed.append(args[1]); args = args[2:]
-    if len(args) != 1: sys.exit('الاستخدام: python yaseer.py [--اقرأ ملف] برنامج.يسر')
+    args, allowed, databases = sys.argv[1:], [], []
+    flags = {'--اقرأ': allowed, '--read': allowed, '--قاعدة': databases, '--db': databases}
+    while len(args) >= 2 and args[0] in flags:
+        flags[args[0]].append(args[1]); args = args[2:]
+    if len(args) != 1: sys.exit('الاستخدام: python yaseer.py [--اقرأ ملف] [--قاعدة ملف] برنامج.يسر')
     with open(args[0], encoding='utf-8-sig') as f:
-        sys.exit(0 if run(f.read(), allowed=allowed) else 1)
+        sys.exit(0 if run(f.read(), allowed=allowed, databases=databases) else 1)
 
 if __name__ == '__main__': main()

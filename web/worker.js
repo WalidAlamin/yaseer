@@ -3,9 +3,11 @@ const BASE = 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/';
 const ready = (async () => {
   const { loadPyodide } = await import(BASE + 'pyodide.mjs');
   const py = await loadPyodide({ indexURL: BASE });
-  const res = await fetch('../yaseer.py', { cache: 'no-cache' });
-  if (!res.ok) throw new Error('yaseer.py');
-  py.FS.writeFile('yaseer.py', await res.text());
+  for (const name of ['yaseer_errors.py', 'yaseer_math.py', 'yaseer_db.py', 'yaseer.py']) {
+    const res = await fetch('../' + name, { cache: 'no-cache' });
+    if (!res.ok) throw new Error(name);
+    py.FS.writeFile(name, await res.text());
+  }
   py.runPython(`
 import sys
 sys.path.insert(0, '.')
@@ -32,6 +34,7 @@ onmessage = async ({ data }) => {
     const py = await ready;
     if (/مفتاح_جديد|ش[\u064b-\u065f]*ف[\u064b-\u065f]*ر|فك_التشفير/.test(data.code))
       await py.loadPackage('cryptography');
+    await py.loadPackagesFromImports('import sqlite3');
     py.globals.get('run_web')(data.code, data.inputs, text => postMessage({ type: 'out', text }));
   } catch (e) {
     postMessage({ type: 'out', text: 'تعذر التشغيل. تحقق من الاتصال بالإنترنت.' });

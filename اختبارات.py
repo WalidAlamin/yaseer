@@ -1,4 +1,4 @@
-import unittest
+import os, unittest
 from yaseer import run
 
 def go(src):
@@ -23,5 +23,30 @@ class T(unittest.TestCase):
     def test_no_read(self): self.assertIn('إذن', go('اطبع اقرأ("/etc/passwd")')[0])
     def test_crypto(self): self.assertEqual(go('م=مفتاح_جديد()\nاطبع فك_التشفير(شفر("سر"،م)،م)'), ['سر'])
     def test_wrong_key(self): self.assertIn('تعذر فك', go('اطبع فك_التشفير(شفر("سر"،مفتاح_جديد())،مفتاح_جديد())')[0])
+
+class M(unittest.TestCase):
+    def check(self, src, result): self.assertEqual(go(src), [result])
+    def test_round(self): self.check('اطبع قرّب(٧٣٫٣٣٣٣، ٢)', '73.33')
+    def test_trig(self): self.check('اطبع جا(30)، جتا(90)، ظا(45)', '0.5 0 1')
+    def test_tan90(self): self.assertIn('غير معرّف', go('اطبع ظا(90)')[0])
+    def test_calculus(self): self.check('دالة د(س)\nأرجع س*س\nنهاية\nاطبع مشتقة(د،3)، مشتقة_ثانية(د،3)، تكامل(د،0،3)، حل(د،0،1)', '6 2 9 0')
+    def test_matrix(self): self.check('م=[[1،2]،[3،4]]\nاطبع ضرب_مصفوفات(م،معكوس(م))، محدد(م)', '[[1، 0]، [0، 1]] -2')
+    def test_system(self): self.check('اطبع حل_معادلات([[2،1]،[1،3]]،[5،10])', '[1، 3]')
+    def test_singular(self): self.assertIn('معكوس', go('اطبع معكوس([[1،2]،[2،4]])')[0])
+    def test_finance(self): self.check('اطبع قسط_شهري(10000،5،12)، فائدة_مركبة(1000،7،3)، معدل_العائد_الداخلي([-100،110])', '856.07 1225.04 10')
+    def test_domain(self): self.assertIn('مجال', go('اطبع جذر(-1)')[0])
+    def test_huge(self): self.assertIn('الأس', go('اطبع أس(9،999999999)')[0])
+
+class D(unittest.TestCase):
+    base = 'ق=قاعدة("ذاكرة")\nأنشئ_جدول(ق،"ط"،["ا"،"د"])\nأدرج(ق،"ط"،["سارة"،90])\nأدرج(ق،"ط"،["علي"،45])\n'
+    def test_crud(self):
+        src = self.base + 'حدّث(ق،"ط"،"د"،60،"ا"،"=="،"علي")\nاحذف(ق،"ط"،"د"،">"،80)\nاطبع اختر(ق،"ط")'
+        self.assertEqual(go(src), ['[[علي، 60]]'])
+    def test_injection(self): self.assertEqual(go(self.base + 'اطبع اختر(ق،"ط"،"ا"،"=="،"x\' OR 1=1 --")'), ['[]'])
+    def test_no_permission(self): self.assertIn('إذن', go('ق=قاعدة("x.db")')[0])
+    def test_no_attach(self):
+        for sql in ["ATTACH 'x.db' AS x", "VACUUM INTO 'x.db'"]:
+            self.assertTrue(go(f'ق=قاعدة("ذاكرة")\nاستعلم(ق،"{sql}")')[0].startswith('خطأ'), sql)
+        self.assertFalse(os.path.exists('x.db'))
 
 unittest.main()

@@ -12,7 +12,8 @@ class YaseerKernel(Kernel):
     def __init__(self, **kw):
         super().__init__(**kw)
         self.env = yaseer.make_env(self.write, lambda q: self.raw_input(q),
-            allowed=filter(None, os.environ.get('YASEER_READ', '').split(os.pathsep)))
+            allowed=filter(None, os.environ.get('YASEER_READ', '').split(os.pathsep)),
+            databases=filter(None, os.environ.get('YASEER_DB', '').split(os.pathsep)))
 
     def write(self, *parts):
         # علامة RLM ليظهر السطر من اليمين
