@@ -133,14 +133,16 @@ function start() {
 function halt(message) {
   clearTimeout(timer); worker.terminate(); out.textContent += message + '\n'; start();
 }
-function run() {
+function run(mode = 'شغل') {
   if ($('run').disabled) return;
   out.textContent = '';
   $('run').disabled = true; $('stop').disabled = false; $('status').textContent = 'يعمل…';
   timer = setTimeout(() => halt('أُوقف البرنامج: تجاوز ٣٠ ثانية'), 30000);
-  worker.postMessage({ code: code.value, inputs: $('inputs').value, arabic: $('arabic').checked });
+  worker.postMessage({ code: code.value, inputs: $('inputs').value, arabic: $('arabic').checked, mode });
 }
-$('run').onclick = run;
+$('run').onclick = () => run();
+$('check').onclick = () => run('افحص');
+$('test').onclick = () => run('اختبر');
 $('stop').onclick = () => halt('أُوقف البرنامج');
 
 let saved = null;

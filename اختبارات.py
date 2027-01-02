@@ -114,4 +114,32 @@ class L(unittest.TestCase):
         self.assertEqual(go('ق = [\n 1،\n 2\n]\nاطبع ق'), ['[1، 2]'])
         self.assertIn('السطر 4', go('ق = [\n1\n]\nاطبع 1/0')[0])
 
+class F(unittest.TestCase):
+    prog = 'دالة عد(م) يحتاج ملفات\nأرجع طول(اقرأ(م))\nنهاية\n'
+    def mode(self, src, mode):
+        out = []
+        ok = run(src, lambda *a: out.append(' '.join(a)), mode=mode)
+        return ok, '\n'.join(out)
+    def test_undeclared(self):
+        self.assertIn('تحتاج خدمة «ملفات»', go('دالة ف()\nأرجع اقرأ("x")\nنهاية\nف()')[0])
+    def test_alias_cannot_escape(self):
+        self.assertIn('تحتاج خدمة', go('ق=اقرأ\nدالة ف()\nأرجع ق("x")\nنهاية\nف()')[0])
+    def test_caller_must_declare(self):
+        self.assertIn('تحتاج: ملفات', go(self.prog + 'دالة ف()\nأرجع عد("x")\nنهاية\nف()')[0])
+    def test_fake(self):
+        src = self.prog + 'اطبع "لا يظهر"\nاختبار "يعد"\nبديل اقرأ(م)\nأرجع ["أ"، "ب"]\nنهاية\nتأكد عد("x") == 2\nنهاية'
+        self.assertEqual(self.mode(src, 'اختبر'), (True, '✓ يعد\nنجح 1 من 1'))
+        self.assertEqual(go(src), ['لا يظهر'])
+    def test_no_real_service_in_tests(self):
+        ok, out = self.mode(self.prog + 'اختبار "ت"\nتأكد عد("x") == 0\nنهاية', 'اختبر')
+        self.assertFalse(ok); self.assertIn('دون بديل', out)
+    def test_failure_and_restore(self):
+        src = 'اختبار "أ"\nبديل عشوائي(أ، ب)\nأرجع 7\nنهاية\nتأكد عشوائي(1،9) == 3\nنهاية\nاختبار "ب"\nتأكد عشوائي(1،9) > 0\nنهاية'
+        ok, out = self.mode(src, 'اختبر')
+        self.assertIn('المتوقع 3، والناتج 7', out); self.assertIn('دون بديل', out); self.assertIn('نجح 0 من 2', out)
+    def test_check(self):
+        ok, out = self.mode('دالة ف()\nأرجع عشوائي(1،2) + مجهول\nنهاية', 'افحص')
+        self.assertFalse(ok); self.assertIn('«عشوائية»', out); self.assertIn('مجهول', out)
+        self.assertEqual(self.mode(self.prog, 'افحص'), (True, 'لا مشاكل'))
+
 unittest.main()
