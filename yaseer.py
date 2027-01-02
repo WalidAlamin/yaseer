@@ -7,6 +7,8 @@ from yaseer_messages import explain
 from yaseer_math import LIB as MATH, clean, tidy, power
 from yaseer_db import db_tools
 from yaseer_text import diacritize
+from yaseer_effects import Effects, OWNER, SERVICES
+from yaseer_check import check_tree
 
 TASHKEEL = re.compile('[\u064b-\u065f\u0670\u0640]')
 
@@ -16,8 +18,9 @@ TOKEN = re.compile(r'''(?P<skip>[ \t\r\u200e\u200f\u061c]+|(?:\#|//)[^\n]*)|(?P<
  |(?P<op>==|!=|<=|>=|[-+*/%٪=<>()\[\],،:^!√×÷≤≥≠])''', re.X)
 SYMBOLS = {'،':',', '٪':'%', '×':'*', '÷':'/', '≤':'<=', '≥':'>=', '≠':'!='}
 SUPER = str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹', '0123456789')
-ALIAS = {'اذا':'إذا','والا':'وإلا','او':'أو','ارجع':'أرجع','اطبع':'اطبع','الى':'إلى'}
-RESERVED = {'اطبع','إذا','وإلا','نهاية','كرر','مرات','طالما','لكل','في','دالة','أرجع','و','أو','ليس','صح','خطأ'}
+ALIAS = {'ادخال':'إدخال', 'تاكد':'تأكد', 'اذا':'إذا','والا':'وإلا','او':'أو','ارجع':'أرجع','اطبع':'اطبع','الى':'إلى'}
+RESERVED = {'اطبع','إذا','وإلا','نهاية','كرر','مرات','طالما','لكل','في','دالة','أرجع','و','أو','ليس','صح','خطأ',
+            'يحتاج','اختبار','بديل','تأكد'}
 
 def lex(src):
     out, pos, line, opened = [], 0, 1, []  # أسطر الأقواس المفتوحة
@@ -44,7 +47,7 @@ def lex(src):
     return out + [('nl', '\n', line), ('eof', '', line)]
 
 class Parser:
-    def __init__(self, toks): self.t, self.i, self.depth = toks, 0, 0
+    def __init__(self, toks): self.t, self.i, self.depth, self.tests = toks, 0, 0, 0
     @property
     def cur(self): return self.t[self.i]
     def is_(self, v): return self.cur[1] == v and self.cur[0] in ('name','op')
@@ -76,7 +79,34 @@ class Parser:
                 if stops: raise خطأ(f'نسيت كلمة «نهاية» للكتلة التي تبدأ في السطر {opened}', opened)
                 return body
             if any(self.is_(s) for s in stops): return body or [self.at(ast.Pass(), self.cur[2])]
-            body.append(self.statement())
+            body.append(self.test() if not stops and self.is_('اختبار') else self.statement())
+    def function(self, name, params, body, decorators, line):
+        args = ast.arguments(posonlyargs=[], args=params, kwonlyargs=[], kw_defaults=[], defaults=[])
+        node = ast.FunctionDef(name=name, args=args, body=body, decorator_list=decorators)
+        node.type_params = []
+        return self.at(node, line)
+    def test(self):
+        line = self.cur[2]; self.expect('اختبار')
+        if self.cur[0] != 'str': self.fail('اكتب اسم الاختبار بين علامتي تنصيص')
+        title = self.next()[1][1:-1]; self.end_line(); body = []
+        while True:
+            while self.cur[0] == 'nl': self.next()
+            if self.accept('نهاية'): break
+            if self.cur[0] == 'eof': raise خطأ(f'نسيت كلمة «نهاية» للاختبار في السطر {line}', line)
+            if self.accept('بديل'):
+                at = self.cur[2]; name = self.name()[2:]
+                if name not in OWNER: self.fail(f'«{name}» ليست خدمة يمكن استبدالها')
+                self.expect('('); params = []
+                while not self.accept(')'):
+                    params.append(self.at(ast.arg(self.name()), at))
+                    if not self.is_(')'): self.expect(',')
+                body.append(self.function('_fake', params, self.closed(), [], at))
+                fake = self.at(ast.Name('_fake', ast.Load()), at)
+                body.append(self.at(ast.Expr(self.call('_install', [self.at(ast.Constant(name), at), fake], at)), at))
+            else: body.append(self.statement())
+        self.tests += 1
+        label = self.call('_test', [self.at(ast.Constant(title), line)], line)
+        return self.function(f'_t{self.tests}', [], body or [self.at(ast.Pass(), line)], [label], line)
     def closed(self):
         line = self.cur[2]; self.end_line()
         body = self.block('نهاية', opened=line); self.expect('نهاية'); return body
@@ -113,9 +143,27 @@ class Parser:
                 if not self.is_(')'): self.expect(',')
             if len({p.arg for p in params}) != len(params): self.fail('اسم مكرر في الدالة')
             args = ast.arguments(posonlyargs=[], args=params, kwonlyargs=[], kw_defaults=[], defaults=[])
-            node = ast.FunctionDef(name=fname, args=args, body=self.closed(), decorator_list=[])
+            needs = []
+            if self.accept('يحتاج'):
+                while True:
+                    service = self.cur[1]
+                    if service not in SERVICES:
+                        self.fail('الخدمات المعروفة بعد «يحتاج»: ' + '، '.join(SERVICES))
+                    self.next(); needs.append(self.at(ast.Constant(service), line))
+                    if not self.accept(','): break
+            node = ast.FunctionDef(name=fname, args=args, body=self.closed(),
+                                   decorator_list=[self.call('_needs', needs, line)])
             node.type_params = []
             return self.at(node, line)
+        elif self.is_('اختبار'):
+            self.fail('«اختبار» يكتب في أول مستوى من البرنامج، لا داخل كتلة')
+        elif self.is_('بديل'):
+            self.fail('«بديل» يكتب داخل «اختبار» فقط')
+        elif self.accept('تأكد'):
+            e = self.expr()
+            if isinstance(e, ast.Compare) and isinstance(e.ops[0], ast.Eq):
+                node = ast.Expr(self.call('_equal', [e.left, e.comparators[0]], line))
+            else: node = ast.Expr(self.call('_assert', [e], line))
         elif self.accept('أرجع'):
             node = ast.Return(self.expr())
         else:
@@ -300,7 +348,8 @@ def file_tools(allowed):
 def make_env(out=print, ask=input, allowed=(), databases=(), arabic=False):
     # لا يصل البرنامج إلا إلى ما في هذا القاموس
     fix = localize if arabic else str
-    return {'__builtins__': {}, '_get': get, '_set': put,
+    effects = Effects()
+    env = {'__builtins__': {}, '_get': get, '_set': put,
             '_times': lambda n: range(n),
             '_print': lambda *a: out(*(fix(show(x, arabic)) for x in a)),
             '_show': lambda v: None if v is None else out(fix(show(v, arabic))),
@@ -310,6 +359,30 @@ def make_env(out=print, ask=input, allowed=(), databases=(), arabic=False):
             'u_نص': lambda v: show(v, arabic),
             **file_tools(allowed),
             **{'u_' + TASHKEEL.sub('', k): v for k, v in db_tools(databases).items()}}
+    for name in OWNER:
+        env['u_' + name] = effects.guard(name, env['u_' + name])
+
+    def check_true(value):
+        if not value: raise خطأ('لم يتحقق الشرط بعد «تأكد»')
+    def check_equal(a, b):
+        if a != b: raise خطأ(f'المتوقع {show(b, arabic)}، والناتج {show(a, arabic)}')
+    def install(name, fake):
+        env['u_' + name] = effects.guard(name, fake)
+    env.update(_effects=effects, _needs=effects.needs, _test=effects.test,
+               _install=install, _assert=check_true, _equal=check_equal)
+    return env
+
+def script_line(error):
+    """آخر سطر من برنامج يسير مرّ به الخطأ"""
+    line, tb = None, error.__traceback__
+    while tb:
+        if tb.tb_frame.f_code.co_filename == '<يسير>': line = tb.tb_lineno
+        tb = tb.tb_next
+    return line
+
+def location(error):
+    line = script_line(error)
+    return f' (السطر {line})' if line else ''
 
 def assigned(src):
     """الأسماء التي يعرّفها البرنامج، لاقتراح التصحيح"""
@@ -318,7 +391,7 @@ def assigned(src):
     return [v for i, (k, v, _) in enumerate(t[:-1]) if k == 'name' and v not in RESERVED
             and (t[i+1][1] == '=' or i and t[i-1][1] in ('دالة', 'لكل'))]
 
-def run(src, out=print, env=None, allowed=(), databases=(), arabic=False):
+def run(src, out=print, env=None, allowed=(), databases=(), arabic=False, mode='شغل'):
     try:
         p = Parser(lex(src))
         body = p.block()
@@ -326,17 +399,36 @@ def run(src, out=print, env=None, allowed=(), databases=(), arabic=False):
         if env is not None and body and isinstance(body[-1], ast.Expr):
             last = body[-1]
             last.value = p.call('_show', [last.value], last.lineno)
-        code = compile(ast.Module(body=body, type_ignores=[]), '<يسير>', 'exec')
-        exec(code, make_env(out, allowed=allowed, databases=databases, arabic=arabic) if env is None else env)
-        return True
+        say = lambda text: out(localize(text) if arabic else text)
+        tree = ast.Module(body=body, type_ignores=[])
+        if mode == 'افحص':
+            compile(tree, '<يسير>', 'exec')
+            problems = check_tree(tree, {*LIB, *OWNER})
+            for line, msg in problems: say(f'السطر {line}: {msg}')
+            say(f'وجدت {len(problems)} من المشاكل' if problems else 'لا مشاكل')
+            return not problems
+        if env is None:
+            env = make_env(out, allowed=allowed, databases=databases, arabic=arabic)
+        effects = env['_effects']
+        if mode == 'اختبر':
+            # التعريفات والمتغيرات والاختبارات فقط، دون أي خدمة حقيقية
+            tree.body = [n for n in body if isinstance(n, (ast.FunctionDef, ast.Assign))]
+            effects.testing, effects.current, effects.tests = True, set(), []
+        exec(compile(tree, '<يسير>', 'exec'), env)
+        if mode != 'اختبر': return True
+        if not effects.tests:
+            say('لا توجد اختبارات في هذا البرنامج'); return True
+        def report(name, error):
+            if error is None: say(f'✓ {name}')
+            else: say(f'✗ {name}: ' + explain(error, list(LIB))[0] + location(error))
+        failed = effects.run_tests(env, report)
+        say(f'نجح {len(effects.tests) - failed} من {len(effects.tests)}')
+        return not failed
     except Exception as e: error = e
     except KeyboardInterrupt as e: error = e
     known = [*LIB, *assigned(src), *(k[2:] for k in (env or {}) if k.startswith('u_'))]
     msg, line = explain(error, known)
-    tb = error.__traceback__
-    while tb:
-        if tb.tb_frame.f_code.co_filename == '<يسير>': line = tb.tb_lineno
-        tb = tb.tb_next
+    line = script_line(error) or line
     message = f"خطأ{f' في السطر {line}' if line else ''}: {msg}"
     out(localize(message) if arabic else message)
     return False
@@ -346,11 +438,14 @@ def main():
     # الأرقام العربية هي الأصل
     arabic = '--أرقام-غربية' not in args
     args = [a for a in args if a not in ('--أرقام-عربية', '--أرقام-غربية')]
+    modes = {'شغل': 'شغل', 'افحص': 'افحص', 'اختبر': 'اختبر'}
+    mode = modes.get(TASHKEEL.sub('', args[0])) if args else None
+    if mode: args = args[1:]
     flags = {'--اقرأ': allowed, '--read': allowed, '--قاعدة': databases, '--db': databases}
     while len(args) >= 2 and args[0] in flags:
         flags[args[0]].append(args[1]); args = args[2:]
-    if len(args) != 1: sys.exit('الاستخدام: python yaseer.py [--اقرأ ملف] [--قاعدة ملف] برنامج.يسر')
+    if len(args) != 1: sys.exit('الاستخدام: python yaseer.py [شغّل|افحص|اختبر] [--اقرأ ملف] [--قاعدة ملف] برنامج.يسر')
     with open(args[0], encoding='utf-8-sig') as f:
-        sys.exit(0 if run(f.read(), allowed=allowed, databases=databases, arabic=arabic) else 1)
+        sys.exit(0 if run(f.read(), allowed=allowed, databases=databases, arabic=arabic, mode=mode or 'شغل') else 1)
 
 if __name__ == '__main__': main()
